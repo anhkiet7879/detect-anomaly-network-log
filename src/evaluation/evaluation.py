@@ -218,41 +218,62 @@ def summarize_folds(input_path):
             lambda result: result[metric]
         )
 
+
     summary_records = []
 
-    # Nhom theo Scenario va Detector
+    def build_summary_record(group, scenario_name, detector_name):
+        record = {
+            "scenario": scenario_name,
+            "detector": detector_name,
+            "folds": int(group["fold"].nunique())
+                if scenario_name != "Overall"
+                else len(group),
+        }
+
+        for metric in metric_names:
+            values = group[metric]
+
+            mean_value = values.mean()
+            std_value = (
+                values.std(ddof=0)
+                if len(values) > 1
+                else float("nan")
+            )
+
+            record[f"{metric}_mean"] = float(mean_value)
+            record[f"{metric}_std"] = float(std_value)
+
+            std_text = (
+                f"{std_value:.4f}"
+                if pd.notna(std_value)
+                else "n/a"
+            )
+
+            record[f"{metric} (Mean±Std)"] = (
+                f"{mean_value:.4f} ± {std_text}"
+            )
+
+        return record
+
+    # Tổng hợp theo từng Scenario và Detector.
     grouped = df.groupby(
         ["scenario", "detector"],
         sort=True
     )
 
     for (scenario, detector), group in grouped:
+        summary_records.append(
+            build_summary_record(group, scenario, detector)
+        )
 
-        record = {
-            "scenario": scenario,
-            "detector": detector,
-            "folds": int(group["fold"].nunique())
-        }
-
-        for metric in metric_names:
-
-            values = group[metric]
-
-            mean_value = values.mean()
-
-            std_value = values.std(ddof=0)
-
-            record[f"{metric}_mean"] = float(mean_value)
-
-            record[f"{metric}_std"] = float(std_value)
-
-            record[f"{metric} (Mean±Std)"] = (
-                f"{mean_value:.4f} ± {std_value:.4f}"
-            )
-
-        summary_records.append(record)
+    # Tổng hợp Overall theo từng Detector trên tất cả Scenario.
+    for detector, group in df.groupby("detector", sort=True):
+        summary_records.append(
+            build_summary_record(group, "Overall", detector)
+        )
 
     return pd.DataFrame(summary_records)
+
 
 
 # ============================================================
@@ -441,4 +462,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-	
