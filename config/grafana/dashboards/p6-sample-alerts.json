@@ -1,0 +1,109 @@
+{
+  "uid": "p6-sample-alerts",
+  "title": "P6 - Cảnh báo mẫu",
+  "description": "Dữ liệu tổng hợp dùng để kiểm thử kết nối PostgreSQL và bộ lọc Grafana.",
+  "schemaVersion": 40,
+  "version": 1,
+  "timezone": "utc",
+  "time": {
+    "from": "2026-11-30T00:00:00.000Z",
+    "to": "2026-12-01T00:00:00.000Z"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "vnpt-postgres"
+        },
+        "query": "SELECT DISTINCT source FROM public.alerts ORDER BY source",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allowCustomValue": false,
+        "allValue": "",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "severity",
+        "label": "Severity",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "vnpt-postgres"
+        },
+        "query": "SELECT DISTINCT severity FROM public.alerts ORDER BY severity",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allowCustomValue": false,
+        "allValue": "",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Cảnh báo mẫu",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 18
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "displayName",
+                "value": "Thời gian (UTC)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "enablePagination": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n    to_timestamp(a.ts_epoch) AS \"time\",\n    a.source,\n    a.severity,\n    a.detector,\n    a.alert_type,\n    a.title,\n    a.score,\n    a.threshold,\n    a.status,\n    a.alert_id\nFROM public.alerts AS a\nWHERE $__unixEpochFilter(a.ts_epoch)\n  AND a.source = ANY (ARRAY[${source:sqlstring}]::text[])\n  AND a.severity = ANY (ARRAY[${severity:sqlstring}]::text[])\nORDER BY a.ts_epoch DESC, a.alert_id DESC\nLIMIT 200;"
+        }
+      ]
+    }
+  ]
+}

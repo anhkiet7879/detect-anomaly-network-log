@@ -1,0 +1,20 @@
+# Use alongside docker-compose.yml with --project-name p6-test.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: vnpt_log_p6
+    ports: !override
+      - "127.0.0.1:25432:5432"
+
+  loki:
+    ports: !override
+      - "127.0.0.1:23100:3100"
+
+  grafana:
+    environment:
+      POSTGRES_DB: vnpt_log_p6
+    ports: !override
+      - "127.0.0.1:23000:3000"
+    volumes:
+      - ./config/grafana/provisioning/dashboards/p6.yaml:/etc/grafana/provisioning/dashboards/p6.yaml:ro
+      - ./config/grafana/dashboards/p6-sample-alerts.json:/var/lib/grafana/p6-dashboards/p6-sample-alerts.json:ro
