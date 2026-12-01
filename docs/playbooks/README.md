@@ -72,5 +72,8 @@ pb = loader.get_by_id("PB-001")          # hoặc loader.get_by_alert_type("RULE
 payload = pb.to_dict()                   # trả về trực tiếp trong GET /alerts/{id}
 ```
 
-- **FastAPI (`GET /alerts/{id}`):** Nhúng `playbook: pb.to_dict()` (gồm `playbook_id`, `title`, `sla_minutes`, `markdown_body`) cùng với `alert` và `evidence`.
-- **Grafana Dashboard 2 (Phước – P7):** Hiển thị `markdown_body` trên panel Text/Markdown và gắn Data Link trỏ sang Grafana Explore (Loki) với biến `${ts_epoch}`, `${source}`, `${severity}`.
+- **FastAPI (`GET /alerts/{id}` — Huy H11):** Nhúng object `playbook: pb.to_dict()` vào JSON response cùng với `alert` và `evidence`, trong đó `playbook.markdown_body` là **chuỗi Markdown thuần (UTF-8, đã tách khỏi YAML Frontmatter, không bọc HTML)** để client/Grafana render thống nhất.
+- **Grafana Dashboard 2 (Phước – P7):**
+  - Lấy trường `playbook.markdown_body` trực tiếp từ JSON response của `GET /alerts/{id}` (qua JSON/Infinity datasource) để hiển thị trên panel **Text (chế độ Markdown)**.
+  - Dùng `playbook.playbook_id`, `playbook.title`, `playbook.sla_minutes` để hiển thị tiêu đề và ngưỡng SLA theo mức `severity` của cảnh báo.
+  - Gắn Data Link trỏ sang Grafana Explore (Loki) với các biến `${ts_epoch}`, `${source}`, `${severity}`.

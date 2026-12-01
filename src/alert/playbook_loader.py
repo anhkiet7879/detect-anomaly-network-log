@@ -80,6 +80,48 @@ class Playbook:
         }
 
 
+def _require_non_empty_str(meta: Mapping[str, Any], field: str, file_path: str) -> str:
+    """Kiểm tra metadata bắt buộc phải là chuỗi (str) không rỗng, không chấp nhận None/bool/số/list/dict."""
+    val = meta.get(field)
+    if not isinstance(val, str):
+        raise ValueError(
+            f"Playbook '{file_path}' trường '{field}' phải là chuỗi (str), nhận được {type(val).__name__}"
+        )
+    cleaned = val.strip()
+    if not cleaned:
+        raise ValueError(f"Playbook '{file_path}' trường '{field}' không được rỗng")
+    return cleaned
+
+
+def _optional_str(meta: Mapping[str, Any], field: str, file_path: str, default: str = "") -> str:
+    """Kiểm tra metadata tùy chọn: nếu có khai báo thì phải là chuỗi (str), không chấp nhận None/sai kiểu."""
+    if field not in meta:
+        return default
+    val = meta[field]
+    if not isinstance(val, str):
+        raise ValueError(
+            f"Playbook '{file_path}' trường '{field}' phải là chuỗi (str), nhận được {type(val).__name__}"
+        )
+    return val.strip()
+
+
+def _require_str_list(
+    raw_val: Any, field: str, file_path: str, *, uppercase: bool = False
+) -> List[str]:
+    """Kiểm tra trường danh sách chỉ chứa các chuỗi (str) khác rỗng."""
+    if not isinstance(raw_val, list):
+        raise ValueError(f"Playbook '{file_path}' trường '{field}' phải là list")
+    items: List[str] = []
+    for idx, item in enumerate(raw_val):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(
+                f"Playbook '{file_path}' phần tử '{field}[{idx}]' phải là chuỗi khác rỗng"
+            )
+        cleaned = item.strip()
+        items.append(cleaned.upper() if uppercase else cleaned)
+    return items
+
+
 def parse_playbook_markdown(raw_text: str, file_path: str = "") -> Playbook:
     """Tách YAML Frontmatter và Markdown body từ nội dung file Playbook."""
     match = _FRONTMATTER_RE.match(raw_text.lstrip("\ufeff"))
@@ -95,31 +137,30 @@ def parse_playbook_markdown(raw_text: str, file_path: str = "") -> Playbook:
     if missing:
         raise ValueError(f"Playbook '{file_path}' thiếu metadata bắt buộc: {missing}")
 
-    raw_sources = meta.get("sources", [])
-    if not isinstance(raw_sources, list):
-        raise ValueError(f"Playbook '{file_path}' trường 'sources' phải là list")
-    raw_alert_types = meta.get("alert_types", [])
-    if not isinstance(raw_alert_types, list):
-        raise ValueError(f"Playbook '{file_path}' trường 'alert_types' phải là list")
+    sources = _require_str_list(meta.get("sources", []), "sources", file_path)
+    alert_types = _require_str_list(meta["alert_types"], "alert_types", file_path, uppercase=True)
+
     raw_sla = meta.get("sla_minutes")
     if not isinstance(raw_sla, Mapping):
         raise ValueError(f"Playbook '{file_path}' trường 'sla_minutes' phải là mapping")
 
     sla_minutes: Dict[str, int] = {}
     for k, v in raw_sla.items():
+        if not isinstance(k, str) or not k.strip():
+            raise ValueError(f"Playbook '{file_path}' khóa trong 'sla_minutes' phải là chuỗi khác rỗng")
         if isinstance(v, bool) or not isinstance(v, int):
             raise ValueError(f"Playbook '{file_path}' trường 'sla_minutes.{k}' phải là số nguyên")
-        sla_minutes[str(k).upper()] = int(v)
+        sla_minutes[k.strip().upper()] = int(v)
 
     return Playbook(
-        playbook_id=str(meta["playbook_id"]).strip(),
-        title=str(meta["title"]).strip(),
-        version=str(meta["version"]).strip(),
-        status=str(meta["status"]).strip(),
-        owner=str(meta.get("owner", "")).strip(),
-        sources=[str(s) for s in raw_sources],
-        alert_types=[str(t).strip().upper() for t in raw_alert_types],
-        default_severity=str(meta["default_severity"]).strip().upper(),
+        playbook_id=_require_non_empty_str(meta, "playbook_id", file_path).upper(),
+        title=_require_non_empty_str(meta, "title", file_path),
+        version=_require_non_empty_str(meta, "version", file_path),
+        status=_require_non_empty_str(meta, "status", file_path),
+        owner=_optional_str(meta, "owner", file_path, default=""),
+        sources=sources,
+        alert_types=alert_types,
+        default_severity=_require_non_empty_str(meta, "default_severity", file_path).upper(),
         sla_minutes=sla_minutes,
         markdown_body=body,
         file_path=file_path,
@@ -147,18 +188,23 @@ def _extract_markdown_headings(body: str) -> List[str]:
 def validate_playbook(pb: Playbook) -> Tuple[bool, List[str]]:
     """Kiểm định một Playbook có đủ 8 đề mục chuẩn K9 và metadata hợp lệ hay không."""
     errors: List[str] = []
-    if not re.match(r"^PB-\d{3}$", pb.playbook_id):
+    if not isinstance(pb.playbook_id, str) or not re.match(r"^PB-\d{3}$", pb.playbook_id):
         errors.append(f"playbook_id '{pb.playbook_id}' phải có dạng PB-XXX (VD: PB-001)")
-    if not pb.title:
+    if not isinstance(pb.title, str) or not pb.title.strip():
         errors.append("title không được rỗng")
-    if pb.status.upper() not in {"ACTIVE", "DRAFT", "DEPRECATED"}:
+    if not isinstance(pb.version, str) or not pb.version.strip():
+        errors.append("version không được rỗng")
+    if not isinstance(pb.status, str) or pb.status.upper() not in {"ACTIVE", "DRAFT", "DEPRECATED"}:
         errors.append(f"status '{pb.status}' không hợp lệ (ACTIVE/DRAFT/DEPRECATED)")
-    if pb.default_severity not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
+    if not isinstance(pb.default_severity, str) or pb.default_severity not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
         errors.append(f"default_severity '{pb.default_severity}' không hợp lệ")
-    if not pb.alert_types:
-        errors.append("alert_types không được rỗng")
+    if not isinstance(pb.alert_types, list) or not pb.alert_types or any(
+        not isinstance(t, str) or not t.strip() for t in pb.alert_types
+    ):
+        errors.append("alert_types không được rỗng và chỉ chứa chuỗi hợp lệ")
     for lvl in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
-        if lvl not in pb.sla_minutes or pb.sla_minutes[lvl] <= 0:
+        val = pb.sla_minutes.get(lvl) if isinstance(pb.sla_minutes, Mapping) else None
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
             errors.append(f"sla_minutes thiếu hoặc không hợp lệ cho mức '{lvl}'")
     headings = _extract_markdown_headings(pb.markdown_body)
     for prefix in REQUIRED_SECTIONS:
@@ -197,11 +243,15 @@ class PlaybookLoader:
     def list_playbooks(self) -> List[Playbook]:
         return [self._by_id[k] for k in sorted(self._by_id.keys())]
 
-    def get_by_id(self, playbook_id: str) -> Optional[Playbook]:
-        return self._by_id.get(str(playbook_id).strip().upper())
+    def get_by_id(self, playbook_id: Any) -> Optional[Playbook]:
+        if not isinstance(playbook_id, str) or not playbook_id.strip():
+            return None
+        return self._by_id.get(playbook_id.strip().upper())
 
-    def get_by_alert_type(self, alert_type: str) -> Optional[Playbook]:
-        pb_id = ALERT_TYPE_TO_PLAYBOOK.get(str(alert_type).strip().upper())
+    def get_by_alert_type(self, alert_type: Any) -> Optional[Playbook]:
+        if not isinstance(alert_type, str) or not alert_type.strip():
+            return None
+        pb_id = ALERT_TYPE_TO_PLAYBOOK.get(alert_type.strip().upper())
         if not pb_id:
             return None
         return self.get_by_id(pb_id)
