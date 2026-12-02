@@ -1,0 +1,22 @@
+===== H9 Loki Count Benchmark =====
+Input: C:\Users\Asus\Downloads\N3.10\data\processed\bgl_parsed.csv
+Rows: 949,592; ts_epoch: 1117838570 .. 1119695655
+Severity queries: 4; elapsed: 0.461s
+Component queries: 4; elapsed: 0.482s
+
+dimension     value  pandas   loki  match  pandas - loki
+ severity     ERROR     197    197   True              0
+ severity     FATAL  545466 545466   True              0
+ severity      INFO  403385 403385   True              0
+ severity    SEVERE     245    245   True              0
+ severity   WARNING     299    299   True              0
+component       APP   11217  11217   True              0
+component BGLMASTER       2      2   True              0
+component      CMCS       6      6   True              0
+component DISCOVERY     714    714   True              0
+component  HARDWARE      29     29   True              0
+component    KERNEL  937448 937448   True              0
+component  LINKCARD     161    161   True              0
+component      MMCS      15     15   True              0
+
+All counts match: True
