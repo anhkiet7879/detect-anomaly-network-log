@@ -58,3 +58,5 @@ htmlcov/
 daily/
 
 .env
+
+data/synthetic/
