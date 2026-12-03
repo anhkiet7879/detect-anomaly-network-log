@@ -42,12 +42,16 @@ Khối `evidence` gồm **4 phần cốt lõi** (bắt buộc 3 phần đầu, t
 | `duration_sec` | `int` | ✅ | Độ dài cửa sổ (mặc định `300` giây = 5 phút theo ADR-02). |
 | `total_logs` | `int` | ✅ | Tổng số dòng log trong cửa sổ (`f_n_logs`). |
 
+Giữ `gt_alert_lines` và các nhãn ground truth ở dữ liệu đánh giá offline. `AlertFactory` và `build_evidence()` không đưa `total_alerts_gt` vào Evidence JSON.
+
 ### 3.2. Khối `features` (Bắt buộc)
 Chứa bản chụp các đặc trưng số tại cửa sổ hiện tại (tên cột khớp 100% `src/features/window_features.py`):
 - Nhóm Bộ A (Thống kê — 20 cột): `f_n_logs`, `f_n_nodes`, `f_n_components`, `f_sev_INFO`, `f_sev_WARNING`, `f_sev_SEVERE`, `f_sev_ERROR`, `f_sev_FATAL`, `f_sev_FAILURE`, `f_sev_other`, `f_comp_APP`, `f_comp_BGLMASTER`, `f_comp_CMCS`, `f_comp_DISCOVERY`, `f_comp_HARDWARE`, `f_comp_KERNEL`, `f_comp_LINKCARD`, `f_comp_MMCS`, `f_comp_MONITOR`, `f_comp_SERV_NET`.
 - Nhóm Bộ B (Drain3 Template): `f_n_templates`, `f_n_new_tpl_lines`, `f_n_rare_tpl_lines`.
 
 > **Quy tắc Zero Data Leakage:** Tuyệt đối không đưa các cột nhãn `y`, `gt_is_alert`, `gt_alert_type` vào khối `features`.
+
+`AlertFactory` và `build_evidence()` chuẩn hóa `NaN`, `+Inf` và `-Inf` của đặc trưng thành `0.0` khi tạo payload. Validator báo lỗi nếu snapshot được tạo bên ngoài vẫn chứa các giá trị này.
 
 ### 3.3. Khối `detector_detail` (Bắt buộc)
 | Trường | Kiểu | Bắt buộc | Mô tả |
@@ -57,22 +61,24 @@ Chứa bản chụp các đặc trưng số tại cửa sổ hiện tại (tên 
 | `score` | `float` | ✅ | Điểm bất thường (quy ước: **càng cao càng bất thường**). |
 | `threshold` | `float` | ✅ | Ngưỡng kích hoạt tại thời điểm phát hiện. |
 | `severity_rule` | `str` | ⬚ | Mã luật ánh xạ Severity đã khớp từ `SeverityMapper` (K6). |
-| `top_features` | `list[dict]` | ⬚ (✅ với IF) | Danh sách Top-3 đặc trưng lệch chuẩn lớn nhất so với tập Train (Hợp đồng cho **Huy – H8**). |
+| `top_features` | `list[dict]` | ⬚ | Tối đa 3 đặc trưng có độ lệch `abs(z)` lớn nhất so với tập Train. |
+| `constant_break_features` | `list[dict]` | ⬚ | Các đặc trưng gần hằng số trên Train nhưng đổi giá trị tại cửa sổ hiện tại. Mỗi mục có thêm `is_constant_break: true`. |
 
 #### Hợp đồng chuẩn cho mỗi phần tử trong `top_features` (Dành cho Huy – H8):
 ```json
 {
   "name": "f_sev_FATAL",
   "value": 16384.0,
-  "train_mean": 12.5,
-  "train_std": 45.1,
-  "z": 362.9
+  "train_mean": 2.5,
+  "train_std": 0.41,
+  "z": 17.571
 }
 ```
-- **Công thức tính `z` chuẩn (tránh chia cho 0 khi `train_std` cực nhỏ):**
-  $$z = \frac{\text{value} - \text{train\_mean}}{\max(\text{train\_std}, \epsilon)}$$
-  với $\epsilon = 10^{-6}$ (hoặc dùng trực tiếp helper `build_top_features()` trong `src/alert/evidence.py`).
-- Các phần tử trong `top_features` được sắp xếp giảm dần theo `abs(z)`, lấy tối đa `top_k = 3`.
+
+- Mặc định dùng `log1p(max(value, 0))`. Tính `train_mean` và `train_std` trên cùng không gian từ tập Train sau khi chia theo thời gian. `value` trong JSON vẫn là giá trị gốc. Nếu dùng `use_log1p=False`, đặt cùng giá trị ở cả bước tính thống kê và bước tính độ lệch.
+- Khi `train_std >= 1e-6`, tính `z = (log1p(max(value, 0)) - train_mean) / train_std`. Xếp theo `abs(z)` trước khi làm tròn, dùng tên feature để phân thứ tự khi bằng điểm.
+- Khi `train_std < 1e-6`, đặt `z = 0`. Nếu chênh lệch với `train_mean` trong không gian đang dùng lớn hơn `1e-12`, đặt `is_constant_break: true` và đưa mục đó vào `constant_break_features`. Giới hạn `top_k` chỉ áp dụng cho `top_features`.
+- H8 dùng `build_feature_deviation_details(window_features, train_stats)` để lấy cả hai danh sách. Truyền kết quả qua `extra_details_per_row` của `AlertFactory.from_detector_predictions()` hoặc truyền dưới dạng `**details` vào `build_evidence()`. Evidence của Isolation Forest cần ít nhất một mục trong hai danh sách.
 
 ### 3.4. Khối `context` (Tùy chọn — Khuyến nghị cho điều tra NOC)
 | Trường | Kiểu | Mô tả |
@@ -196,10 +202,11 @@ Chứa bản chụp các đặc trưng số tại cửa sổ hiện tại (tên 
     "contamination": 0.01,
     "severity_rule": "ESCALATION_FATAL_PLUS_IF",
     "top_features": [
-      {"name": "f_sev_FATAL", "value": 16384.0, "train_mean": 12.5, "train_std": 45.1, "z": 362.9},
-      {"name": "f_n_logs", "value": 16422.0, "train_mean": 215.4, "train_std": 85.2, "z": 190.2},
-      {"name": "f_n_nodes", "value": 512.0, "train_mean": 8.1, "train_std": 3.4, "z": 148.2}
-    ]
+      {"name": "f_sev_FATAL", "value": 16384.0, "train_mean": 2.5, "train_std": 0.41, "z": 17.571},
+      {"name": "f_n_nodes", "value": 512.0, "train_mean": 2.1, "train_std": 0.31, "z": 13.3557},
+      {"name": "f_n_logs", "value": 16422.0, "train_mean": 5.4, "train_std": 0.85, "z": 5.0664}
+    ],
+    "constant_break_features": []
   },
   "context": {
     "top_templates": [

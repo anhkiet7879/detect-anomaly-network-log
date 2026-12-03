@@ -19,11 +19,12 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from src.alert.alert_factory import epoch_to_iso_utc
-
-# Các cột ground-truth tuyệt đối không được xuất hiện trong evidence["features"] hoặc evidence["window"]
-FORBIDDEN_FEATURE_PREFIXES: Tuple[str, ...] = ("gt_",)
-FORBIDDEN_FEATURE_NAMES = frozenset({"y", "is_anomaly", "gt_is_alert", "gt_alert_type", "total_alerts_gt"})
+from src.alert.alert_factory import (
+    FORBIDDEN_FEATURE_NAMES,
+    FORBIDDEN_FEATURE_PREFIXES,
+    epoch_to_iso_utc,
+    normalize_evidence_features,
+)
 
 REQUIRED_TOP_FEATURE_KEYS: Tuple[str, ...] = (
     "name",
@@ -133,6 +134,28 @@ def build_top_features(
     return [item for _, item in ranked[:top_k]]
 
 
+def build_feature_deviation_details(
+    window_features: Mapping[str, Any],
+    train_stats: Mapping[str, Tuple[float, float]],
+    top_k: int = 3,
+    min_std: float = 1e-6,
+    *,
+    use_log1p: bool = True,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Tạo detector_detail cho H8, giữ mọi feature gần hằng số có thay đổi."""
+    ranked = build_top_features(
+        window_features, train_stats, len(train_stats), min_std, use_log1p=use_log1p
+    )
+    top_features = []
+    constant_break_features = []
+    for item in ranked:
+        if item.get("is_constant_break"):
+            constant_break_features.append(item)
+        elif len(top_features) < top_k:
+            top_features.append(item)
+    return {"top_features": top_features, "constant_break_features": constant_break_features}
+
+
 def build_evidence(
     ts_epoch: int,
     features: Mapping[str, Any],
@@ -146,26 +169,16 @@ def build_evidence(
     top_features: Optional[Sequence[Mapping[str, Any]]] = None,
     extra_detector_detail: Optional[Mapping[str, Any]] = None,
     context: Optional[Mapping[str, Any]] = None,
+    *,
+    constant_break_features: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Đóng gói khối Evidence JSON chuẩn 4 phần theo docs/evidence_schema.md (K8).
     Tự động lọc bỏ các trường nhãn đáp án nếu vô tình truyền vào `features`.
+    Giữ tham số total_alerts_gt để tương thích lời gọi cũ. Nhãn chỉ dùng khi đánh giá offline.
     """
     ts_int = int(ts_epoch)
-    clean_features: Dict[str, Any] = {}
-    for k, v in features.items():
-        ks = str(k)
-        if ks in FORBIDDEN_FEATURE_NAMES or ks.startswith(FORBIDDEN_FEATURE_PREFIXES):
-            continue
-        if isinstance(v, bool):
-            clean_features[ks] = v
-        elif isinstance(v, (int, np.integer)):
-            clean_features[ks] = int(v)
-        elif isinstance(v, (float, np.floating)):
-            fv = float(v)
-            clean_features[ks] = 0.0 if not math.isfinite(fv) else fv
-        else:
-            clean_features[ks] = v
+    clean_features = normalize_evidence_features(features)
 
     window_block: Dict[str, Any] = {
         "ts_epoch": ts_int,
@@ -182,16 +195,19 @@ def build_evidence(
     }
     if severity_rule:
         detail_block["severity_rule"] = str(severity_rule)
-    if top_features is not None:
-        clean_top: List[Dict[str, Any]] = []
-        for item in top_features:
+    feature_lists = {"top_features": top_features, "constant_break_features": constant_break_features}
+    for key, items in feature_lists.items():
+        if items is None:
+            continue
+        clean_items = []
+        for item in items:
             item_name = str(item.get("name", ""))
             if item_name in FORBIDDEN_FEATURE_NAMES or item_name.startswith(FORBIDDEN_FEATURE_PREFIXES):
                 continue
-            clean_top.append(dict(item))
-        detail_block["top_features"] = clean_top
+            clean_items.append(dict(item))
+        detail_block[key] = clean_items
     if extra_detector_detail:
-        reserved_keys = {"method", "detector_version", "score", "threshold", "severity_rule", "top_features"}
+        reserved_keys = {"method", "detector_version", "score", "threshold", "severity_rule", *feature_lists}
         for ek, ev_val in extra_detector_detail.items():
             eks = str(ek)
             if eks in reserved_keys:
@@ -275,29 +291,34 @@ def validate_evidence(evidence: Mapping[str, Any]) -> Tuple[bool, List[str]]:
         if dks in FORBIDDEN_FEATURE_NAMES or dks.startswith(FORBIDDEN_FEATURE_PREFIXES):
             errors.append(f"Rò rỉ nhãn đáp án trong detector_detail: '{dks}'")
 
-    if det.get("method") == "isolation_forest" and not det.get("top_features"):
-        errors.append("detector_detail.top_features bắt buộc đối với isolation_forest")
+    if det.get("method") == "isolation_forest" and not (det.get("top_features") or det.get("constant_break_features")):
+        errors.append("isolation_forest cần ít nhất một mục trong top_features hoặc constant_break_features")
 
-    if "top_features" in det:
-        tf = det["top_features"]
-        if not isinstance(tf, list):
-            errors.append("detector_detail.top_features phải là list")
-        else:
-            for idx, item in enumerate(tf):
-                if not isinstance(item, Mapping):
-                    errors.append(f"detector_detail.top_features[{idx}] phải là dict")
-                    continue
-                for rk in REQUIRED_TOP_FEATURE_KEYS:
-                    if rk not in item:
-                        errors.append(f"detector_detail.top_features[{idx}] thiếu khóa '{rk}'")
-                item_name = str(item.get("name", ""))
-                if item_name in FORBIDDEN_FEATURE_NAMES or item_name.startswith(FORBIDDEN_FEATURE_PREFIXES):
-                    errors.append(f"Rò rỉ nhãn đáp án trong top_features[{idx}]: '{item_name}'")
-                for num_k in ("value", "train_mean", "train_std", "z"):
-                    if num_k in item:
-                        nv = item[num_k]
-                        if isinstance(nv, bool) or not isinstance(nv, (int, float)) or not math.isfinite(float(nv)):
-                            errors.append(f"detector_detail.top_features[{idx}].{num_k} phải là số hữu hạn")
+    for key in ("top_features", "constant_break_features"):
+        if key not in det:
+            continue
+        items = det[key]
+        if not isinstance(items, list):
+            errors.append(f"detector_detail.{key} phải là list")
+            continue
+        for idx, item in enumerate(items):
+            path = f"detector_detail.{key}[{idx}]"
+            if not isinstance(item, Mapping):
+                errors.append(f"{path} phải là dict")
+                continue
+            for field in REQUIRED_TOP_FEATURE_KEYS:
+                if field not in item:
+                    errors.append(f"{path} thiếu khóa '{field}'")
+            item_name = str(item.get("name", ""))
+            if item_name in FORBIDDEN_FEATURE_NAMES or item_name.startswith(FORBIDDEN_FEATURE_PREFIXES):
+                errors.append(f"Rò rỉ nhãn đáp án trong {path}: '{item_name}'")
+            for field in ("value", "train_mean", "train_std", "z"):
+                if field in item:
+                    value = item[field]
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                        errors.append(f"{path}.{field} phải là số hữu hạn")
+            if key == "constant_break_features" and (item.get("is_constant_break") is not True or item.get("z") != 0):
+                errors.append(f"{path} cần is_constant_break=true và z=0")
 
     # 5. Kiểm tra khối context (nếu có)
     if "context" in evidence and not isinstance(evidence["context"], Mapping):
