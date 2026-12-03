@@ -165,7 +165,7 @@ def test_from_detector_predictions_batch_conversion(factory, sample_windows_df):
     assert alerts[0].severity == "HIGH"  # Z=6.4 > 5
     assert alerts[0].evidence["context"]["prev_window_alert"] is False
     assert alerts[0].evidence["context"]["next_window_alert"] is True
-    assert alerts[0].evidence["window"]["total_alerts_gt"] == 16384
+    assert "total_alerts_gt" not in alerts[0].evidence["window"]
 
     assert alerts[1].ts_epoch == 1118765400
     assert alerts[1].severity == "MEDIUM"  # Z=3.8 in (3, 5]

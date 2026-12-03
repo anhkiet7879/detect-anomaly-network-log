@@ -79,8 +79,7 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
     "ts_epoch": 1118765100,
     "ts_utc": "2005-06-14T16:05:00Z",
     "duration_sec": 300,
-    "total_logs": 16422,
-    "total_alerts_gt": 16384
+    "total_logs": 16422
   },
   "features": {
     "f_n_logs": 16422,
@@ -96,10 +95,11 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
     "threshold": 0.634,
     "contamination": 0.01,
     "top_features": [
-      {"name": "f_sev_FATAL", "value": 16384, "train_mean": 12.5, "train_std": 45.1, "z": 362.9},
-      {"name": "f_n_logs", "value": 16422, "train_mean": 215.4, "train_std": 85.2, "z": 190.2},
-      {"name": "f_n_nodes", "value": 512, "train_mean": 8.1, "train_std": 3.4, "z": 148.2}
-    ]
+      {"name": "f_sev_FATAL", "value": 16384, "train_mean": 2.5, "train_std": 0.41, "z": 17.571},
+      {"name": "f_n_nodes", "value": 512, "train_mean": 2.1, "train_std": 0.31, "z": 13.3557},
+      {"name": "f_n_logs", "value": 16422, "train_mean": 5.4, "train_std": 0.85, "z": 5.0664}
+    ],
+    "constant_break_features": []
   },
   "context": {
     "top_templates": [
@@ -117,9 +117,9 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
 
 | Khối | Mô tả | Bắt buộc |
 |---|---|---|
-| `window` | Thông tin tổng quan cửa sổ: mốc thời gian, số dòng log, số dòng bất thường (ground-truth). | ✅ |
+| `window` | Mốc thời gian, độ dài cửa sổ và số dòng log. Số dòng có nhãn ground truth chỉ dùng trong đánh giá offline. | ✅ |
 | `features` | Giá trị các đặc trưng chính tại cửa sổ này (snapshot). | ✅ |
-| `detector_detail` | Chi tiết của detector: điểm, ngưỡng, phương pháp, phiên bản (`detector_version`) và top 3 đặc trưng đóng góp lớn nhất (nếu tính được). | ✅ |
+| `detector_detail` | Điểm, ngưỡng, phương pháp, phiên bản (`detector_version`), cùng `top_features` và `constant_break_features` nếu detector tính được. Xem [Evidence Schema](evidence_schema.md). | ✅ |
 | `context` | Bối cảnh xung quanh: template phổ biến nhất, node bị ảnh hưởng, cửa sổ kế cận có cảnh báo không. | ⬚ |
 
 ---
