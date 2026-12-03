@@ -59,9 +59,8 @@ daily/
 
 # AI local sync & rules (khong push len Git)
 .ai-sync/
-.ai-sync/test_output.log
-.ai-sync/codex_review.md
-GEMINI.md
-.antigravity/
 .codex/
 scripts/freeze_and_test.py
+GEMINI.md
+AGENTS.md
+.antigravity/
