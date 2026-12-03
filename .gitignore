@@ -57,6 +57,7 @@ htmlcov/
 # Daily Report ca nhan - khong dua len Git
 daily/
 
+.env
 # AI local sync & rules (khong push len Git)
 .ai-sync/
 .codex/
