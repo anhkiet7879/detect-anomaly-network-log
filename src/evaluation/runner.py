@@ -293,22 +293,32 @@ class EvaluationRunner:
         for fold in splits:
             y_test = fold.test_df[self.target_col].to_numpy(int)
 
-            fold_detectors = self.get_registered_detectors() if use_default_detectors else detectors
+            # Khởi tạo detector mới cho mỗi fold để tránh giữ trạng thái cũ.
+            fold_detectors = (
+                self.get_registered_detectors()
+                if use_default_detectors
+                else detectors
+            )
+
             for det_name, det_model in fold_detectors.items():
                 # RESET STATE HOÀN TOÀN: fit trên train_df đã được clean
                 det_model.fit(fold.train_df)
                 y_pred, scores = det_model.predict(fold.test_df)
 
                 if baseline_predictions is not None and det_name in prediction_detectors:
-                    baseline_predictions.append(pd.DataFrame({
-                        "scenario": scenario_name,
-                        "fold": fold.fold_idx,
-                        "detector": det_name,
-                        "ts_epoch": fold.test_df[self.splitter.timestamp_col].to_numpy(),
-                        "y_true": y_test,
-                        "y_pred": y_pred,
-                        "score": scores,
-                    }))
+                    baseline_predictions.append(
+                        pd.DataFrame(
+                            {
+                                "scenario": scenario_name,
+                                "fold": fold.fold_idx,
+                                "detector": det_name,
+                                "ts_epoch": fold.test_df[self.splitter.timestamp_col].to_numpy(),
+                                "y_true": y_test,
+                                "y_pred": y_pred,
+                                "score": scores,
+                            }
+                        )
+                    )
 
                 m = self._calc_metrics(y_test, y_pred)
                 record = {
@@ -348,12 +358,6 @@ class EvaluationRunner:
             ):
                 raise ValueError("output.prediction_detectors must be a list of detector names")
             prediction_detectors = frozenset(configured_detectors)
-            unknown_detectors = prediction_detectors.difference(self.get_registered_detectors())
-            if unknown_detectors:
-                raise ValueError(
-                    "Unknown output.prediction_detectors: "
-                    + ", ".join(sorted(unknown_detectors))
-                )
         scenarios = self.cfg.get("scenarios", {})
 
         print(f"=== BẮT ĐẦU CHẠY ĐÁNH GIÁ ĐA KỊCH BẢN (TỔNG {len(scenarios)} SCENARIOS) ===")
@@ -367,6 +371,10 @@ class EvaluationRunner:
             all_fold_results.append(df_sc)
 
         df_all = pd.concat(all_fold_results, ignore_index=True)
+        if baseline_predictions is not None and not df_all.empty:
+            unknown_detectors = prediction_detectors.difference(df_all["detector"])
+            if unknown_detectors:
+                raise ValueError(f"Unknown output.prediction_detectors: {', '.join(sorted(unknown_detectors))}")
 
         # Tính tổng hợp Mean ± Std cho từng detector qua các kịch bản
         summary_rows = []
@@ -396,9 +404,7 @@ class EvaluationRunner:
                 if baseline_predictions
                 else pd.DataFrame(columns=BASELINE_PREDICTION_COLUMNS)
             )
-            predictions.to_csv(
-                os.path.join(self.reports_dir, "baseline_predictions.csv"), index=False
-            )
+            predictions.to_csv(os.path.join(self.reports_dir, "baseline_predictions.csv"), index=False)
 
         print(f" Đã lưu kết quả chi tiết từng fold tại: {raw_csv_path}")
         print(f" Đã lưu kết quả tổng hợp Mean ± Std tại: {summary_csv_path}")
