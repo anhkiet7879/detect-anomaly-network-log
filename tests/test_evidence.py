@@ -44,8 +44,9 @@ def test_compute_train_stats_and_build_top_features():
     top3 = build_top_features(window_row, stats, top_k=3)
 
     assert len(top3) == 3
-    assert top3[0]["name"] == "f_sev_FATAL"
-    assert top3[0]["z"] > 1000
+    assert top3[0]["name"] == "f_n_logs"
+    assert top3[0]["z"] > 0
+    assert any(item["name"] == "f_n_nodes" for item in top3)
     assert all(item["name"] != "gt_is_alert" for item in top3)
     for item in top3:
         assert set(item.keys()) == {"name", "value", "train_mean", "train_std", "z"}
@@ -113,7 +114,7 @@ def test_top_features_filters_label_even_when_present_in_train_stats():
         "y": (0.0, 0.0),
     }
     window = {"f_n_logs": 150.0, "gt_is_alert": 1.0, "y": 1.0}
-    top = build_top_features(window, stats, top_k=3)
+    top = build_top_features(window, stats, top_k=3, use_log1p=False)
     assert [item["name"] for item in top] == ["f_n_logs"]
     assert top[0]["z"] == 5.0
 
@@ -171,3 +172,44 @@ def test_extra_detector_detail_cannot_override_top_features():
     assert [item["name"] for item in ev["detector_detail"]["top_features"]] == ["f_n_logs"]
     ok, errors = validate_evidence(ev)
     assert ok, errors
+
+
+def test_constant_train_feature_does_not_explode_z_with_tiny_std():
+    """std == 0 trên Train không chia 1e-6 (tránh z=17015); đánh dấu is_constant_break."""
+    train_df = pd.DataFrame({
+        "f_sev_other": [0, 0, 0, 0],
+        "f_sev_FATAL": [0, 1, 0, 2],
+    })
+    stats = compute_train_feature_stats(train_df, ["f_sev_other", "f_sev_FATAL"])
+    top = build_top_features({"f_sev_other": 1, "f_sev_FATAL": 50}, stats, top_k=2)
+
+    assert top[0]["name"] == "f_sev_FATAL"
+    assert top[0]["z"] > 0
+    other_item = next(item for item in top if item["name"] == "f_sev_other")
+    assert other_item["z"] == 0.0
+    assert other_item["is_constant_break"] is True
+
+
+def test_build_and_validate_evidence_rejects_python_float_nan_and_total_alerts_gt():
+    ev = build_evidence(
+        ts_epoch=1118765100,
+        features={"f_n_logs": 10, "f_bad_nan": float("nan"), "f_bad_inf": float("inf")},
+        method="rule_fatal",
+        detector_version="v1",
+        score=1.0,
+        threshold=0.0,
+        total_alerts_gt=5,
+    )
+    assert ev["features"]["f_bad_nan"] == 0.0
+    assert ev["features"]["f_bad_inf"] == 0.0
+    assert "total_alerts_gt" not in ev["window"]
+    ok, errors = validate_evidence(ev)
+    assert ok, errors
+
+    # Nếu tự chèn float('nan') hoặc total_alerts_gt vào evidence -> validate phải chặn
+    ev["features"]["f_bad_nan"] = float("nan")
+    ev["window"]["total_alerts_gt"] = 5
+    ok2, errors2 = validate_evidence(ev)
+    assert not ok2
+    assert any("NaN/Inf" in e for e in errors2)
+    assert any("total_alerts_gt" in e for e in errors2)

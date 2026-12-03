@@ -21,9 +21,9 @@ import pandas as pd
 
 from src.alert.alert_factory import epoch_to_iso_utc
 
-# Các cột ground-truth tuyệt đối không được xuất hiện trong evidence["features"]
+# Các cột ground-truth tuyệt đối không được xuất hiện trong evidence["features"] hoặc evidence["window"]
 FORBIDDEN_FEATURE_PREFIXES: Tuple[str, ...] = ("gt_",)
-FORBIDDEN_FEATURE_NAMES = frozenset({"y", "is_anomaly", "gt_is_alert", "gt_alert_type"})
+FORBIDDEN_FEATURE_NAMES = frozenset({"y", "is_anomaly", "gt_is_alert", "gt_alert_type", "total_alerts_gt"})
 
 REQUIRED_TOP_FEATURE_KEYS: Tuple[str, ...] = (
     "name",
@@ -37,10 +37,13 @@ REQUIRED_TOP_FEATURE_KEYS: Tuple[str, ...] = (
 def compute_train_feature_stats(
     train_df: pd.DataFrame,
     feature_cols: Sequence[str],
+    *,
+    use_log1p: bool = True,
 ) -> Dict[str, Tuple[float, float]]:
     """
     Tính (mean, std) cho từng cột đặc trưng trên tập Train (chỉ gọi trong pha .fit()
-    sau khi đã chia Temporal Split). Loại bỏ giá trị không hữu hạn (NaN/Inf).
+    sau khi đã chia Temporal Split). Mặc định tính trên không gian log1p để đồng bộ với
+    IsolationForestDetector và tránh lệch đuôi dài. Loại bỏ giá trị không hữu hạn (NaN/Inf).
     Trả về dict: {feature_name: (train_mean, train_std)}.
     """
     stats: Dict[str, Tuple[float, float]] = {}
@@ -51,8 +54,13 @@ def compute_train_feature_stats(
         if len(series) == 0:
             stats[col] = (0.0, 0.0)
         else:
-            mean_val = float(series.mean())
-            std_val = float(series.std(ddof=0))
+            if use_log1p:
+                series = np.log1p(np.maximum(series.to_numpy(dtype=float), 0.0))
+                mean_val = float(np.mean(series))
+                std_val = float(np.std(series, ddof=0))
+            else:
+                mean_val = float(series.mean())
+                std_val = float(series.std(ddof=0))
             stats[col] = (mean_val, std_val)
     return stats
 
@@ -62,14 +70,17 @@ def build_top_features(
     train_stats: Mapping[str, Tuple[float, float]],
     top_k: int = 3,
     min_std: float = 1e-6,
+    *,
+    use_log1p: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Tính độ lệch chuẩn hóa (z-score) cho từng đặc trưng của cửa sổ bất thường so với tập Train
     và trích xuất Top-K đặc trưng lệch mạnh nhất (Hợp đồng K8 cho Huy – H8).
 
-    Quy ước chống chia cho 0 (đồng bộ tiny-std fallback):
-      - Nếu |value - train_mean| == 0 và train_std < min_std -> z = 0.0
-      - Ngược lại: z = (value - train_mean) / max(train_std, min_std)
+    Quy ước chống nổ z-score:
+      - Mặc định tính z trên không gian log1p(x) (đồng bộ với IsolationForest).
+      - Nếu train_std < min_std (đặc trưng hằng số trên Train): KHÔNG chia cho 1e-6;
+        gán z = 0.0 và đánh dấu `is_constant_break = (|val_s - train_mean| > 1e-12)`.
     """
     if not math.isfinite(min_std) or min_std <= 0:
         raise ValueError(f"min_std phải là số hữu hạn dương, nhận được: {min_std}")
@@ -83,37 +94,39 @@ def build_top_features(
         if name in FORBIDDEN_FEATURE_NAMES or name.startswith(FORBIDDEN_FEATURE_PREFIXES):
             continue
         try:
-            val = float(window_features[name])
+            raw_val = float(window_features[name])
             mean_f = float(mean_val)
             std_f = float(std_val)
         except (TypeError, ValueError):
             continue
-        if not (math.isfinite(val) and math.isfinite(mean_f) and math.isfinite(std_f)):
+        if not (math.isfinite(raw_val) and math.isfinite(mean_f) and math.isfinite(std_f)):
             continue
 
+        val_s = math.log1p(max(raw_val, 0.0)) if use_log1p else raw_val
         std_f = max(0.0, std_f)
-        diff = val - mean_f
-        if abs(diff) <= 1e-12 and std_f < min_std:
+        diff = val_s - mean_f
+        is_constant_break = False
+        if std_f < min_std:
             z_val = 0.0
+            if abs(diff) > 1e-12:
+                is_constant_break = True
         else:
-            denom = std_f if std_f >= min_std else min_std
-            z_val = diff / denom
+            z_val = diff / std_f
 
         if not math.isfinite(z_val):
             continue
 
-        ranked.append(
-            (
-                float(z_val),
-                {
-                    "name": str(name),
-                    "value": round(val, 4),
-                    "train_mean": round(mean_f, 4),
-                    "train_std": round(std_f, 4),
-                    "z": round(float(z_val), 4),
-                },
-            )
-        )
+        item: Dict[str, Any] = {
+            "name": str(name),
+            "value": round(raw_val, 4),
+            "train_mean": round(mean_f, 4),
+            "train_std": round(std_f, 4),
+            "z": round(float(z_val), 4),
+        }
+        if is_constant_break:
+            item["is_constant_break"] = True
+
+        ranked.append((float(z_val), item))
 
     # Sắp xếp giảm dần theo độ lớn độ lệch |z| (đầy đủ độ chính xác), hòa thì theo tên cột
     ranked.sort(key=lambda pair: (-abs(pair[0]), pair[1]["name"]))
@@ -144,10 +157,13 @@ def build_evidence(
         ks = str(k)
         if ks in FORBIDDEN_FEATURE_NAMES or ks.startswith(FORBIDDEN_FEATURE_PREFIXES):
             continue
-        if isinstance(v, (np.integer,)):
+        if isinstance(v, bool):
+            clean_features[ks] = v
+        elif isinstance(v, (int, np.integer)):
             clean_features[ks] = int(v)
-        elif isinstance(v, (np.floating,)):
-            clean_features[ks] = 0.0 if (math.isnan(float(v)) or math.isinf(float(v))) else float(v)
+        elif isinstance(v, (float, np.floating)):
+            fv = float(v)
+            clean_features[ks] = 0.0 if not math.isfinite(fv) else fv
         else:
             clean_features[ks] = v
 
@@ -157,8 +173,6 @@ def build_evidence(
         "duration_sec": int(duration_sec),
         "total_logs": int(clean_features.get("f_n_logs", 0)),
     }
-    if total_alerts_gt is not None:
-        window_block["total_alerts_gt"] = int(total_alerts_gt)
 
     detail_block: Dict[str, Any] = {
         "method": str(method),
@@ -232,12 +246,16 @@ def validate_evidence(evidence: Mapping[str, Any]) -> Tuple[bool, List[str]]:
     if "duration_sec" in win and (not isinstance(win["duration_sec"], int) or isinstance(win["duration_sec"], bool) or win["duration_sec"] <= 0):
         errors.append("window.duration_sec phải là số nguyên dương")
 
-    # 3. Kiểm tra khối features (Zero Data Leakage)
+    # 3. Kiểm tra khối features (Zero Data Leakage & không chứa NaN/Inf cho PostgreSQL JSONB)
     feats = evidence["features"]
-    for k in feats.keys():
+    for k, v in feats.items():
         ks = str(k)
         if ks in FORBIDDEN_FEATURE_NAMES or ks.startswith(FORBIDDEN_FEATURE_PREFIXES):
             errors.append(f"Rò rỉ nhãn đáp án trong evidence.features: '{ks}'")
+        elif isinstance(v, (float, np.floating)) and not math.isfinite(float(v)):
+            errors.append(f"evidence.features['{ks}'] chứa giá trị không hữu hạn (NaN/Inf)")
+    if "total_alerts_gt" in win:
+        errors.append("Rò rỉ nhãn đáp án trong evidence.window: 'total_alerts_gt'")
 
     # 4. Kiểm tra khối detector_detail
     det = evidence["detector_detail"]

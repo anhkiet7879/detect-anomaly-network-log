@@ -41,11 +41,10 @@ Khối `evidence` gồm **4 phần cốt lõi** (bắt buộc 3 phần đầu, t
 | `ts_utc` | `str` | ✅ | Mốc đầu cửa sổ định dạng ISO 8601 UTC có `Z` (VD: `"2005-06-14T16:05:00Z"`). |
 | `duration_sec` | `int` | ✅ | Độ dài cửa sổ (mặc định `300` giây = 5 phút theo ADR-02). |
 | `total_logs` | `int` | ✅ | Tổng số dòng log trong cửa sổ (`f_n_logs`). |
-| `total_alerts_gt` | `int` | ⬚ | Tổng số dòng có nhãn bất thường ground-truth (`gt_alert_lines`) — **chỉ phục vụ đánh giá offline**, không có trên production. |
 
 ### 3.2. Khối `features` (Bắt buộc)
 Chứa bản chụp các đặc trưng số tại cửa sổ hiện tại (tên cột khớp 100% `src/features/window_features.py`):
-- Nhóm Bộ A (Thống kê): `f_n_logs`, `f_n_nodes`, `f_n_components`, `f_sev_INFO`, `f_sev_WARNING`, `f_sev_SEVERE`, `f_sev_ERROR`, `f_sev_FATAL`, `f_sev_FAILURE`.
+- Nhóm Bộ A (Thống kê — 20 cột): `f_n_logs`, `f_n_nodes`, `f_n_components`, `f_sev_INFO`, `f_sev_WARNING`, `f_sev_SEVERE`, `f_sev_ERROR`, `f_sev_FATAL`, `f_sev_FAILURE`, `f_sev_other`, `f_comp_APP`, `f_comp_BGLMASTER`, `f_comp_CMCS`, `f_comp_DISCOVERY`, `f_comp_HARDWARE`, `f_comp_KERNEL`, `f_comp_LINKCARD`, `f_comp_MMCS`, `f_comp_MONITOR`, `f_comp_SERV_NET`.
 - Nhóm Bộ B (Drain3 Template): `f_n_templates`, `f_n_new_tpl_lines`, `f_n_rare_tpl_lines`.
 
 > **Quy tắc Zero Data Leakage:** Tuyệt đối không đưa các cột nhãn `y`, `gt_is_alert`, `gt_alert_type` vào khối `features`.
