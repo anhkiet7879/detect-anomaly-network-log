@@ -55,3 +55,11 @@ htmlcov/
 
 # Daily Report ca nhan - khong dua len Git
 daily/
+
+# AI local sync & rules (khong push len Git)
+.ai-sync/
+.codex/
+scripts/freeze_and_test.py
+GEMINI.md
+AGENTS.md
+.antigravity/
