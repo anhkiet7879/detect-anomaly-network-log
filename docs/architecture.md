@@ -57,8 +57,8 @@ flowchart TD
     end
 
     subgraph StorageObservability["5. LƯU TRỮ, API & TRỰC QUAN HÓA"]
-        LOKI[("Grafana Loki<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, template_id)")]
-        PG[("PostgreSQL 15<br/>Bảng 'alerts'<br/>Bảng 'log_windows'")]
+        LOKI[("Grafana Loki<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, component)")]
+        PG[("PostgreSQL 16<br/>Bảng 'alerts'<br/>Bảng 'log_windows'")]
         API["FastAPI Backend<br/>/ingest, /alerts, /alerts/{id}"]
         G1["Grafana Dashboard 1<br/>Tổng quan & Danh sách Cảnh báo"]
         G2["Grafana Dashboard 2<br/>Chi tiết Sự cố + Evidence + Link Loki"]
@@ -93,9 +93,9 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 
 | Dịch vụ (Service) | Công nghệ / Image | Cổng (Port) | Vai trò & Trách nhiệm chính | Phụ trách |
 |---|---|:---:|---|---|
-| **Database** | `postgres:15-alpine` | `5432` | Lưu trữ cấu trúc bảng `alerts` (khớp Alert Schema) và `log_windows` (chuỗi số liệu vẽ biểu đồ timeline). | Phước (P5) |
-| **Log Store** | `grafana/loki:2.9.2` | `3100` | Lưu trữ log thô đã chuẩn hóa, đánh index theo label (`source`, `severity`, `template_id`), hỗ trợ LogQL. | Huy (H9) |
-| **Visualization** | `grafana/grafana:10.2.0` | `3000` | Giao diện quan sát 3 Dashboard, cấu hình tự động provision Datasource (PostgreSQL + Loki). | Phước (P6–P8) |
+| **Database** | `postgres:16-alpine` | `5432` | Lưu trữ cấu trúc bảng `alerts` (khớp Alert Schema) và `log_windows` (chuỗi số liệu vẽ biểu đồ timeline). | Phước (P5) |
+| **Log Store** | `grafana/loki:2.9.2` | `3100` | Lưu trữ log thô đã chuẩn hóa, đánh index theo label (`source`, `severity`, `component`), hỗ trợ LogQL. | Huy (H9) |
+| **Visualization** | `grafana/grafana:11.5.2` | `3000` | Giao diện quan sát 3 Dashboard, cấu hình tự động provision Datasource (PostgreSQL + Loki). | Phước (P6–P8) |
 | **Backend API** | `FastAPI (Python 3.10/3.14)` | `8000` | Cung cấp RESTful API nạp log (`/ingest`), truy vấn danh sách alert (`/alerts`), trả bằng chứng và playbook (`/alerts/{id}`). | Huy (H10–H11) |
 
 ---
@@ -105,7 +105,7 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 ### ADR-01: Kiến trúc Lưu trữ Kép (Polyglot Persistence: Loki + PostgreSQL)
 * **Bối cảnh:** Log hệ thống mạng có dung lượng rất lớn (BGL hàng triệu dòng), trong khi cảnh báo cần truy vấn quan hệ có cấu trúc (bộ lọc thời gian, mức độ nghiêm trọng, phân trang, liên kết khóa ngoại).
 * **Quyết định:** 
-  - Dùng **Grafana Loki** để lưu trữ log text: Loki không đánh index toàn bộ văn bản mà chỉ đánh index nhãn metadata (`source`, `severity`, `template_id`), dung lượng nén cực nhỏ và tốc độ ghi log nhanh.
+  - Dùng **Grafana Loki** để lưu trữ log text: Loki không đánh index toàn bộ văn bản mà chỉ đánh index nhãn metadata (`source`, `severity`, `component`), dung lượng nén cực nhỏ và tốc độ ghi log nhanh.
   - Dùng **PostgreSQL** để lưu bảng cảnh báo `alerts` và chuỗi chỉ số `log_windows`: Cho phép truy vấn SQL nhanh, dễ liên kết với Dashboard Grafana.
 * **Hệ quả:** Tách biệt rõ ràng giữa lưu trữ dữ liệu thô và dữ liệu phân tích cảnh báo, tránh phình to cơ sở dữ liệu quan hệ.
 
@@ -123,7 +123,7 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 
 ### ADR-04: Alert Deduplication bằng Cơ chế Sliding Time-Window
 * **Bối cảnh:** Khi xảy ra sự cố mạng (ví dụ đứt cáp hoặc sập node mạng), hàng loạt cửa sổ liên tiếp sẽ liên tục kích hoạt cảnh báo, gây ra "bão cảnh báo" làm tê liệt đội ngũ kỹ sư NOC/SOC.
-* **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15–30 phút, hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `end_ts` và tăng bộ đếm số lần kích hoạt thay vì bắn nhiều thông báo mới.
+* **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15 phút (mặc định theo `config/detection.yaml`, khớp khoảng tách episode BGL), hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `evidence.deduplication.last_ts_epoch` / `last_ts_utc` và tăng bộ đếm `occurrence_count` thay vì bắn nhiều thông báo mới.
 * **Hệ quả:** Giảm thiểu cảnh báo rác, giữ cho bảng điều khiển Grafana trực quan và tập trung vào các sự cố trọng yếu.
 
 ---

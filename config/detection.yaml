@@ -39,4 +39,4 @@ isolation_forest:
 # Alert Engine & Deduplication (Kiệt - K5, K7 / ADR-04)
 alert_engine:
   window_duration_sec: 300     # Cửa sổ Tumbling 5 phút (ADR-02)
-  dedup_window_minutes: 30     # Cửa sổ trượt gộp bão cảnh báo (ADR-04)
+  dedup_window_minutes: 15     # Cửa sổ trượt gộp bão cảnh báo (ADR-04, khớp ngưỡng tách episode BGL 15 phút)
