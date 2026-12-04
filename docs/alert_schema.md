@@ -36,7 +36,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 | 12 | `description` | string | ✅ | Mô tả chi tiết bao gồm bối cảnh cửa sổ. |
 | 13 | `evidence` | object (JSON) | ✅ | Bằng chứng kỹ thuật. Cấu trúc chi tiết ở mục 5. |
 | 14 | `playbook_id` | string | ⬚ | Mã Playbook áp dụng (VD: `"PB-001"`). Để trống nếu chưa gán. |
-| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window 15–30 phút) để gộp bão cảnh báo. |
+| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window mặc định 15 phút theo config/detection.yaml) để gộp bão cảnh báo. |
 | 16 | `created_at` | string | ✅ | Mốc thời gian thực tế hệ thống tạo alert (ISO 8601 UTC). |
 
 ---

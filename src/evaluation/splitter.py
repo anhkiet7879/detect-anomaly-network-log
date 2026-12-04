@@ -11,11 +11,40 @@ Quy tắc cốt lõi:
 4. Chia theo Đợt sự cố (Episodes): Nếu unit='episodes', không cắt đôi bất kỳ đợt sự cố nào.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Dict, Generator, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 import yaml
+
+
+def normalize_timestamp_series(ts: pd.Series, col_name: str = "ts_epoch") -> pd.Series:
+    """Kiểm tra kiểu/giá trị cột timestamp và chuẩn hóa datetime/chuỗi sang epoch giây float."""
+    if pd.api.types.is_bool_dtype(ts):
+        raise ValueError(f"Cột thời gian '{col_name}' không được là kiểu boolean.")
+    if pd.api.types.is_numeric_dtype(ts):
+        if not np.isfinite(ts.to_numpy(dtype=float)).all():
+            raise ValueError(f"Cột thời gian '{col_name}' chứa NaN/Inf.")
+        return ts
+    if pd.api.types.is_datetime64_any_dtype(ts):
+        if ts.isna().any():
+            raise ValueError(f"Cột thời gian '{col_name}' chứa NaT.")
+        dt_utc = ts.dt.tz_convert("UTC") if getattr(ts.dt, "tz", None) is not None else ts.dt.tz_localize("UTC")
+        return dt_utc.map(lambda x: x.timestamp()).astype(float)
+
+    raw_vals = ts.tolist()
+    if any(isinstance(v, bool) for v in raw_vals):
+        raise ValueError(f"Cột thời gian '{col_name}' chứa giá trị boolean.")
+    num = pd.to_numeric(ts, errors="coerce")
+    if num.notna().all() and np.isfinite(num.to_numpy(dtype=float)).all():
+        return num
+    if all(isinstance(v, (str, pd.Timestamp)) for v in raw_vals):
+        dt = pd.to_datetime(ts, utc=True, errors="coerce")
+        if dt.isna().any():
+            raise ValueError(f"Cột thời gian '{col_name}' chứa chuỗi thời gian không hợp lệ.")
+        return dt.map(lambda x: x.timestamp()).astype(float)
+    raise ValueError(f"Cột thời gian '{col_name}' trộn lẫn kiểu dữ liệu hoặc có chuỗi không hợp lệ.")
 
 
 @dataclass
@@ -40,6 +69,7 @@ class TimeSeriesDataSplitter:
         timestamp_col: str = "win",
         anomaly_col: str = "y",
         episodes_df: Optional[pd.DataFrame] = None,
+        window_duration_sec: float = 300.0,
     ):
         """
         Khởi tạo TimeSeriesDataSplitter
@@ -48,12 +78,14 @@ class TimeSeriesDataSplitter:
         :param timestamp_col: Cột mốc thời gian (epoch giây hoặc datetime)
         :param anomaly_col: Cột nhãn bất thường (0: bình thường, 1: bất thường)
         :param episodes_df: DataFrame danh sách episode (nếu chia theo episode)
+        :param window_duration_sec: Độ dài cửa sổ (giây) dùng khi lọc log thô sạch theo cửa sổ
         """
         self.buffer_gap_seconds = buffer_gap_mins * 60
         self.clean_train_only = clean_train_only
         self.timestamp_col = timestamp_col
         self.anomaly_col = anomaly_col
         self.episodes_df = episodes_df
+        self.window_duration_sec = float(window_duration_sec)
 
     @classmethod
     def from_yaml(cls, config_path: str, episodes_df: Optional[pd.DataFrame] = None):
@@ -73,18 +105,41 @@ class TimeSeriesDataSplitter:
         )
 
     def _prepare_df(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Đảm bảo dữ liệu được sắp xếp tăng dần theo thời gian."""
+        """Đảm bảo dữ liệu được sắp xếp tăng dần theo thời gian và cột timestamp hợp lệ."""
+        if df.empty:
+            return df.copy()
         if self.timestamp_col not in df.columns:
             raise KeyError(f"Cột thời gian '{self.timestamp_col}' không tồn tại trong dữ liệu.")
-        return df.sort_values(by=self.timestamp_col).reset_index(drop=True)
+
+        out = df.copy()
+        out[self.timestamp_col] = normalize_timestamp_series(out[self.timestamp_col], self.timestamp_col)
+        return out.sort_values(by=self.timestamp_col).reset_index(drop=True)
 
     def _apply_clean_train(self, train_df: pd.DataFrame) -> pd.DataFrame:
         """Lọc bỏ toàn bộ mẫu bất thường khỏi tập Train nếu cờ clean_train_only=True."""
         if not self.clean_train_only:
             return train_df
-        
-        if self.anomaly_col in train_df.columns:
-            return train_df[train_df[self.anomaly_col] == 0].copy()
+
+        label_col = (
+            self.anomaly_col
+            if self.anomaly_col in train_df.columns
+            else ("gt_is_alert" if "gt_is_alert" in train_df.columns else None)
+        )
+        if label_col is not None:
+            win_step = self.window_duration_sec
+            if (
+                win_step > 0
+                and not train_df.empty
+                and self.timestamp_col in train_df.columns
+                and ("message" in train_df.columns or label_col == "gt_is_alert")
+            ):
+                # Với log thô, loại trọn cửa sổ có chứa dòng bất thường theo đúng window_duration_sec
+                wins = (train_df[self.timestamp_col].to_numpy(dtype=float) // win_step) * win_step
+                bad_wins = np.unique(wins[train_df[label_col].to_numpy() != 0])
+                if len(bad_wins) > 0:
+                    return train_df[~np.isin(wins, bad_wins)].copy()
+                return train_df.copy()
+            return train_df[train_df[label_col] == 0].copy()
         return train_df
 
     def split_holdout_by_time(
@@ -98,6 +153,8 @@ class TimeSeriesDataSplitter:
         Áp dụng khoảng đệm buffer_gap_seconds ở giữa.
         """
         df = self._prepare_df(df)
+        if df.empty:
+            return
         min_ts = df[self.timestamp_col].min()
         max_ts = df[self.timestamp_col].max()
         total_span = max_ts - min_ts
@@ -121,6 +178,8 @@ class TimeSeriesDataSplitter:
             test_df = df[df[self.timestamp_col] >= test_start_ts].copy()
 
         train_clean = self._apply_clean_train(train_raw)
+        if train_clean.empty or test_df.empty:
+            return
 
         yield SplitFold(
             fold_idx=0,
@@ -145,13 +204,27 @@ class TimeSeriesDataSplitter:
         Bảo toàn toàn bộ episode không bị chia cắt đôi giữa Train và Test.
         """
         df = self._prepare_df(df)
+        if df.empty:
+            return
         if self.episodes_df is None or len(self.episodes_df) == 0:
             # Fallback nếu không có episode file: dùng chia theo time
             yield from self.split_holdout_by_time(df, train_ratio=train_ratio)
             return
 
-        min_df_ts = df[self.timestamp_col].min()
-        max_df_ts = df[self.timestamp_col].max()
+        min_df_ts = float(df[self.timestamp_col].min())
+        max_df_ts = float(df[self.timestamp_col].max())
+
+        ts_vals = df[self.timestamp_col].to_numpy(dtype=float)
+        unique_ts = np.unique(ts_vals)
+        w = self.window_duration_sec
+        is_aligned_windows = (
+            w > 0
+            and len(unique_ts) >= 2
+            and np.all(np.mod(unique_ts, w) == 0.0)
+            and np.all(np.mod(np.diff(unique_ts), w) == 0.0)
+        )
+        win_sec = w if is_aligned_windows else 0.0
+        df_end_ts = max_df_ts + win_sec
 
         eps = self.episodes_df.copy()
         time_col = "start_ts" if "start_ts" in eps.columns else "start_utc"
@@ -165,52 +238,89 @@ class TimeSeriesDataSplitter:
             eps["start_epoch"] = eps[time_col].astype(float)
             eps["end_epoch"] = eps[end_col].astype(float)
 
-        # Chỉ lọc các episodes nằm trong khoảng dữ liệu của df hiện tại
+        # Lọc mọi episode giao với khoảng dữ liệu của df (kể cả episode bắt đầu trước/kết thúc sau)
+        # Với cửa sổ căn biên nửa mở [max_df_ts, max_df_ts + win_sec), biên phải là < df_end_ts
+        right_cond = (eps["start_epoch"] < df_end_ts) if win_sec > 0 else (eps["start_epoch"] <= df_end_ts)
         eps_in_range = eps[
-            (eps["start_epoch"] >= min_df_ts) & (eps["end_epoch"] <= max_df_ts)
+            (eps["end_epoch"] >= min_df_ts) & right_cond
         ].sort_values(by="start_epoch").reset_index(drop=True)
 
-        if len(eps_in_range) < 2:
-            # Nếu tập con không đủ episodes để chia, fallback sang split time
+        if len(eps_in_range) == 0:
             yield from self.split_holdout_by_time(df, train_ratio=train_ratio)
             return
 
-        split_idx = max(1, int(len(eps_in_range) * train_ratio))
-        train_last_ep = eps_in_range.iloc[split_idx - 1]
-        test_first_ep = eps_in_range.iloc[split_idx]
+        def _align_bound(ts_val: float) -> float:
+            return float(math.floor(ts_val / win_sec) * win_sec) if win_sec > 0 else float(ts_val)
 
-        train_end_ts = float(train_last_ep["end_epoch"])
-        test_start_ts = float(test_first_ep["start_epoch"])
+        ep_starts = [_align_bound(float(v)) for v in eps_in_range["start_epoch"]]
+        ep_ends = [_align_bound(float(v)) for v in eps_in_range["end_epoch"]]
 
-        # Đảm bảo test_start_ts cách train_end_ts ít nhất buffer_gap_seconds
-        test_start_ts = max(test_start_ts, train_end_ts + self.buffer_gap_seconds)
+        def _try_yield(train_end_ts: float, test_start_ts: float) -> Optional[SplitFold]:
+            # Đảm bảo không episode nào bị cắt ngang bởi train_end_ts hoặc test_start_ts
+            for s, e in zip(ep_starts, ep_ends):
+                in_train = e <= train_end_ts
+                in_gap = s > train_end_ts and e < test_start_ts
+                in_test = s >= test_start_ts
+                if not (in_train or in_gap or in_test):
+                    return None
+            train_raw = df[df[self.timestamp_col] <= train_end_ts].copy()
+            gap_df = df[
+                (df[self.timestamp_col] > train_end_ts)
+                & (df[self.timestamp_col] < test_start_ts)
+            ].copy()
+            test_df = df[df[self.timestamp_col] >= test_start_ts].copy()
+            train_clean = self._apply_clean_train(train_raw)
+            if train_clean.empty or test_df.empty:
+                return None
+            return SplitFold(
+                fold_idx=0,
+                train_df=train_clean,
+                test_df=test_df,
+                gap_df=gap_df,
+                train_start_ts=train_raw[self.timestamp_col].min() if len(train_raw) else None,
+                train_end_ts=train_end_ts,
+                test_start_ts=test_start_ts,
+                test_end_ts=test_df[self.timestamp_col].max() if len(test_df) else None,
+                clean_train_applied=self.clean_train_only,
+                buffer_gap_seconds=self.buffer_gap_seconds,
+            )
 
-        train_raw = df[df[self.timestamp_col] <= train_end_ts].copy()
-        gap_df = df[
-            (df[self.timestamp_col] > train_end_ts)
-            & (df[self.timestamp_col] < test_start_ts)
-        ].copy()
-        test_df = df[df[self.timestamp_col] >= test_start_ts].copy()
+        if len(eps_in_range) >= 2:
+            target_idx = min(max(1, int(len(eps_in_range) * train_ratio)), len(eps_in_range) - 1)
+            candidates = (
+                [target_idx]
+                + list(range(target_idx - 1, 0, -1))
+                + list(range(target_idx + 1, len(eps_in_range)))
+            )
+            step = win_sec if win_sec > 0 else 1e-6
+            for cand_idx in candidates:
+                train_end_ts = max(ep_ends[:cand_idx])
+                if any(ep_starts[j] <= train_end_ts for j in range(cand_idx, len(eps_in_range))):
+                    continue
+                min_test_start_ts = train_end_ts + self.buffer_gap_seconds
+                chosen_start: Optional[float] = None
+                for j in range(cand_idx, len(eps_in_range)):
+                    if ep_starts[j] >= min_test_start_ts:
+                        chosen_start = ep_starts[j]
+                        break
+                    min_test_start_ts = max(min_test_start_ts, ep_ends[j] + step)
+                if chosen_start is None:
+                    continue
+                fold = _try_yield(train_end_ts, chosen_start)
+                if fold is not None:
+                    yield fold
+                    return
 
-        # Đảm bảo test_df không rỗng
-        if len(test_df) == 0:
-            yield from self.split_holdout_by_time(df, train_ratio=train_ratio)
-            return
-
-        train_clean = self._apply_clean_train(train_raw)
-
-        yield SplitFold(
-            fold_idx=0,
-            train_df=train_clean,
-            test_df=test_df,
-            gap_df=gap_df,
-            train_start_ts=train_raw[self.timestamp_col].min() if len(train_raw) else None,
-            train_end_ts=train_end_ts,
-            test_start_ts=test_start_ts,
-            test_end_ts=test_df[self.timestamp_col].max() if len(test_df) else None,
-            clean_train_applied=self.clean_train_only,
-            buffer_gap_seconds=self.buffer_gap_seconds,
-        )
+        first_start, last_end = min(ep_starts), max(ep_ends)
+        for t_end, t_start in (
+            (first_start - self.buffer_gap_seconds, first_start),
+            (last_end, last_end + self.buffer_gap_seconds),
+        ):
+            fold = _try_yield(t_end, t_start)
+            if fold is not None:
+                yield fold
+                return
+        return
 
     def split_expanding_cv(
         self,
@@ -223,6 +333,8 @@ class TimeSeriesDataSplitter:
         Kích thước Train mở rộng dần theo thời gian, luôn có đệm an toàn buffer_gap trước Test.
         """
         df = self._prepare_df(df)
+        if df.empty:
+            return
         min_ts = df[self.timestamp_col].min()
         max_ts = df[self.timestamp_col].max()
         total_span = max_ts - min_ts
@@ -251,6 +363,8 @@ class TimeSeriesDataSplitter:
             ].copy()
 
             train_clean = self._apply_clean_train(train_raw)
+            if train_clean.empty or test_df.empty:
+                continue
 
             yield SplitFold(
                 fold_idx=fold,
@@ -277,10 +391,13 @@ class TimeSeriesDataSplitter:
         Cửa sổ Train trượt theo thời gian với kích thước cố định.
         """
         df = self._prepare_df(df)
+        if df.empty:
+            return
         min_ts = df[self.timestamp_col].min()
         max_ts = df[self.timestamp_col].max()
         total_span = max_ts - min_ts
 
+        # shortcut: giữ công thức stride_ratio cũ để bảo toàn ranh giới fold đã khóa trong tests/test_zscore_baseline.py
         stride_ratio = (1.0 - train_window_ratio - test_window_ratio) / max(1, n_splits - 1)
 
         for fold in range(n_splits):
@@ -307,6 +424,8 @@ class TimeSeriesDataSplitter:
             ].copy()
 
             train_clean = self._apply_clean_train(train_raw)
+            if train_clean.empty or test_df.empty:
+                continue
 
             yield SplitFold(
                 fold_idx=fold,

@@ -25,11 +25,21 @@ Tuân thủ ADR-04 (docs/architecture.md), Alert Schema 16 trường (K3) và Se
 from __future__ import annotations
 
 import copy
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    yaml = None  # type: ignore
+
 from src.alert.alert_factory import AlertRecord, epoch_to_iso_utc
 from src.alert.severity import SeverityLevel, SeverityMapper, max_severity
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_DETECTION_CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "detection.yaml")
 
 
 @dataclass
@@ -95,13 +105,102 @@ def _normalize_record(alert: AlertRecord | Mapping[str, Any]) -> AlertRecord:
     return AlertRecord.from_dict(copy.deepcopy(dict(alert)))
 
 
-def _update_title_severity(title: str, old_sev: str, new_sev: str) -> str:
-    """Cập nhật nhãn [SEVERITY] ở đầu tiêu đề khi cảnh báo được nâng cấp mức."""
+def _update_title_severity(title: str, old_sev: str, new_sev: str, max_len: int = 120) -> str:
+    """Cập nhật nhãn [SEVERITY] ở đầu tiêu đề và giữ độ dài <= max_len."""
     old_prefix = f"[{old_sev}]"
     new_prefix = f"[{new_sev}]"
     if title.startswith(old_prefix):
-        return new_prefix + title[len(old_prefix) :]
-    return title
+        title = new_prefix + title[len(old_prefix) :]
+    if len(title) <= max_len:
+        return title
+    m = re.search(r"\s+\[peak=[^\]]+\]$", title)
+    if m:
+        tag = m.group(0)
+        head = title[: max(0, max_len - len(tag))].rstrip()
+        return (head + tag)[:max_len]
+    return title[:max_len]
+
+
+def _load_alert_engine_cfg(config_path: Optional[str]) -> Dict[str, Any]:
+    """Đọc khối `alert_engine` từ YAML theo đường dẫn tuyệt đối hoặc tương đối so với PROJECT_ROOT."""
+    if yaml is None or not config_path:
+        return {}
+    resolved_path = config_path
+    if not os.path.exists(resolved_path) and not os.path.isabs(resolved_path):
+        candidate = os.path.join(PROJECT_ROOT, resolved_path)
+        if os.path.exists(candidate):
+            resolved_path = candidate
+    if not os.path.exists(resolved_path):
+        return {}
+    try:
+        with open(resolved_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+        section = cfg.get("alert_engine", {})
+        return dict(section) if isinstance(section, Mapping) else {}
+    except Exception:
+        return {}
+
+
+def _append_tag(base: str, tag_value: str, max_len: Optional[int]) -> str:
+    if max_len is not None:
+        budget = max(0, max_len - len(tag_value) - 1)
+        head = base[:budget].rstrip()
+        return f"{head} {tag_value}" if head else tag_value[:max_len]
+    return f"{base} {tag_value}".strip()
+
+
+def _replace_score_in_text(
+    text: str,
+    old_score: float,
+    new_score: float,
+    *,
+    default_old: str,
+    default_new: str,
+    tag_pattern: str,
+    tag_value: str,
+    max_len: Optional[int] = None,
+) -> str:
+    """Cập nhật giá trị score hiển thị trong title/description khi dùng mẫu chuẩn hoặc nhãn score rõ ràng."""
+    updated = text
+    replaced_main = False
+    if default_old in updated:
+        updated = updated.replace(default_old, default_new, 1)
+        replaced_main = True
+    else:
+        for old_tok, new_tok in (
+            (f"{old_score:.4f}", f"{new_score:.4f}"),
+            (f"{old_score:.2f}", f"{new_score:.2f}"),
+            (f"{old_score:g}", f"{new_score:g}"),
+        ):
+            pattern = rf"(?i)(\bscore\s*[:= ]\s*){re.escape(old_tok)}(?![\d.])"
+            if re.search(pattern, updated):
+                updated = re.sub(pattern, rf"\g<1>{new_tok}", updated, count=1)
+                replaced_main = True
+                break
+
+    if re.search(tag_pattern, updated):
+        base = re.sub(rf"\s*{tag_pattern}", "", updated, count=1).rstrip()
+        return _append_tag(base, tag_value, max_len)
+    if replaced_main:
+        return updated[:max_len] if max_len is not None else updated
+    return _append_tag(updated, tag_value, max_len)
+
+
+def _max_consecutive_windows(timestamps: Sequence[int], step_sec: int) -> int:
+    """Đếm chuỗi cửa sổ liên tiếp dài nhất (khoảng cách giữa 2 mốc kề nhau == step_sec)."""
+    if not timestamps:
+        return 0
+    ordered = sorted(set(int(ts) for ts in timestamps))
+    best = 1
+    current = 1
+    for prev, curr in zip(ordered, ordered[1:]):
+        if curr - prev == step_sec:
+            current += 1
+            if current > best:
+                best = current
+        else:
+            current = 1
+    return best
 
 
 class AlertDeduplicator:
@@ -112,16 +211,32 @@ class AlertDeduplicator:
 
     def __init__(
         self,
-        window_mins: int = 15,
+        window_mins: Optional[int] = None,
         group_by: Sequence[str] = ("source", "detector", "alert_type"),
         severity_mapper: Optional[SeverityMapper] = None,
         enable_prolonged_escalation: bool = True,
         enable_cross_detector_escalation: bool = True,
+        window_duration_sec: Optional[int] = None,
+        detection_config_path: Optional[str] = DEFAULT_DETECTION_CONFIG_PATH,
     ):
-        if window_mins < 0:
+        engine_cfg = _load_alert_engine_cfg(detection_config_path)
+        resolved_win_mins = (
+            int(window_mins)
+            if window_mins is not None
+            else int(engine_cfg.get("dedup_window_minutes", 15))
+        )
+        resolved_win_dur = (
+            int(window_duration_sec)
+            if window_duration_sec is not None
+            else int(engine_cfg.get("window_duration_sec", 300))
+        )
+        if resolved_win_mins < 0:
             raise ValueError("window_mins phải >= 0")
-        self.window_mins = int(window_mins)
+        if resolved_win_dur <= 0:
+            raise ValueError("window_duration_sec phải > 0")
+        self.window_mins = resolved_win_mins
         self.window_sec = self.window_mins * 60
+        self.window_duration_sec = resolved_win_dur
         self.group_by = tuple(group_by)
         self.severity_mapper = severity_mapper or SeverityMapper()
         self.enable_prolonged_escalation = bool(enable_prolonged_escalation)
@@ -130,6 +245,15 @@ class AlertDeduplicator:
         self._active: Dict[str, _ActiveIncident] = {}
         self._closed: List[AlertRecord] = []
         self._stats = DedupStats()
+
+    @classmethod
+    def from_yaml(
+        cls,
+        config_path: str = DEFAULT_DETECTION_CONFIG_PATH,
+        **kwargs: Any,
+    ) -> "AlertDeduplicator":
+        """Khởi tạo AlertDeduplicator đọc cấu hình từ file YAML."""
+        return cls(detection_config_path=config_path, **kwargs)
 
     def reset(self) -> None:
         """Xóa sạch toàn bộ trạng thái nội bộ (phục vụ đánh giá độc lập từng fold)."""
@@ -164,7 +288,7 @@ class AlertDeduplicator:
         if not self.enable_prolonged_escalation:
             return
         duration_sec = max(0, inc.last_ts_epoch - inc.first_ts_epoch)
-        consecutive_wins = len(inc.window_timestamps)
+        consecutive_wins = _max_consecutive_windows(inc.window_timestamps, self.window_duration_sec)
         if duration_sec <= 0 and consecutive_wins <= 1:
             return
 
@@ -215,10 +339,33 @@ class AlertDeduplicator:
         inc.first_ts_epoch = min(inc.first_ts_epoch, incoming.ts_epoch)
         inc.last_ts_epoch = max(inc.last_ts_epoch, incoming.ts_epoch)
 
-        # Cập nhật điểm đỉnh (peak_score)
+        # Cập nhật điểm đỉnh (peak_score) và đồng bộ sang evidence/title/description
         if incoming.score > inc.peak_score:
-            inc.peak_score = incoming.score
-            inc.record.score = incoming.score
+            old_score = float(inc.record.score)
+            new_score = float(incoming.score)
+            inc.peak_score = new_score
+            inc.record.score = new_score
+            inc.record.evidence.setdefault("detector_detail", {})["score"] = new_score
+
+            inc.record.title = _replace_score_in_text(
+                inc.record.title,
+                old_score,
+                new_score,
+                default_old=f"({old_score:.2f} >",
+                default_new=f"({new_score:.2f} >",
+                tag_pattern=r"\[peak=[^\]]+\]",
+                tag_value=f"[peak={new_score:.2f}]",
+                max_len=120,
+            )
+            inc.record.description = _replace_score_in_text(
+                inc.record.description,
+                old_score,
+                new_score,
+                default_old=f"Điểm bất thường {old_score:.4f}",
+                default_new=f"Điểm bất thường {new_score:.4f}",
+                tag_pattern=r"\(peak_score=[^)]+\)",
+                tag_value=f"(peak_score={new_score:.4f})",
+            )
 
         # Giữ mức severity cao nhất giữa các lần xuất hiện
         best_lvl = max_severity([inc.record.severity, incoming.severity])
@@ -262,11 +409,28 @@ class AlertDeduplicator:
                 self._merge_into_incident(active, record, is_exact=True)
                 return "MERGED_EXACT", active.record
 
-            # Kiểm tra khoảng cách thời gian so với mốc cuối của đợt sự cố đang mở
-            gap_sec = record.ts_epoch - active.last_ts_epoch
-            if 0 <= gap_sec <= self.window_sec:
+            # Gộp nếu nằm trong cửa sổ trượt quanh khoảng thời gian của sự cố đang mở
+            if active.first_ts_epoch - self.window_sec <= record.ts_epoch <= active.last_ts_epoch + self.window_sec:
                 self._merge_into_incident(active, record, is_exact=False)
                 return "MERGED_WINDOW", active.record
+
+            # Alert đến quá trễ (trước cửa sổ sự cố đang mở): giữ nguyên active, đóng riêng bản ghi trễ
+            if record.ts_epoch < active.first_ts_epoch - self.window_sec:
+                late_inc = _ActiveIncident(
+                    record=record,
+                    first_ts_epoch=record.ts_epoch,
+                    last_ts_epoch=record.ts_epoch,
+                    occurrence_count=1,
+                    exact_dup_count=0,
+                    peak_score=record.score,
+                    merged_alert_ids=[],
+                    window_timestamps=[record.ts_epoch],
+                    seen_timestamps={record.ts_epoch},
+                )
+                self._sync_dedup_evidence(late_inc)
+                self._closed.append(late_inc.record)
+                self._stats.output_count += 1
+                return "NEW", late_inc.record
 
             # Đã quá cửa sổ trượt -> đóng đợt sự cố cũ, lưu vào _closed
             self._closed.append(active.record)
