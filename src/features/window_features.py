@@ -48,6 +48,8 @@ def add_window_column(lines, win_sec=WINDOW_SEC):
 
 def window_index(lines, win_sec=WINDOW_SEC, fill_empty=True):
     """Danh sách mốc đầu cửa sổ: liên tục từ cửa sổ đầu đến cuối (fill_empty) hoặc chỉ cửa sổ có log."""
+    if len(lines) == 0:
+        return np.array([], dtype="int64")
     if fill_empty:
         return np.arange(lines["win"].min(), lines["win"].max() + win_sec, win_sec)
     return np.sort(lines["win"].unique())
