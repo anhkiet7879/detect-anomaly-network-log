@@ -1,7 +1,7 @@
 ---
 playbook_id: "PB-003"
 title: "Xử lý mẫu log mới chưa từng thấy hoặc mẫu log hiếm (Drain3 Drift)"
-version: "1.0.0"
+version: "1.0.1"
 status: "ACTIVE"
 owner: "NOC / AIOps Team N3.10"
 sources: ["bgl"]
@@ -38,19 +38,22 @@ sla_minutes:
    - Bùng phát > 50 dòng trên nhiều node $\rightarrow$ cảnh báo sớm cho một sự cố kiểu mới (Zero-day fault).
 
 ## 3. Lệnh truy vấn điều tra (LogQL & SQL)
-### 3.1. Truy vấn chính xác các dòng mẫu log mới trên Grafana Loki (LogQL)
-Lọc các dòng bị Drain3 gắn nhãn chưa từng thấy (`template_id="-1"`):
+### 3.1. Truy vấn chính xác các dòng mẫu log mới/hiếm trên Grafana Loki (LogQL — chuẩn H9)
+*(Lưu ý H9: Loki dùng 3 stream labels `source`, `severity`, `component` để tránh high-cardinality; ở bản H9 hiện tại chưa gắn `template_id`, kỹ sư lọc trực tiếp theo từ khóa mẫu log từ `evidence.context.top_templates` hoặc theo `component`/`node`).*
+
+Lọc các dòng khớp chuỗi mẫu log mới/hiếm (lấy cụm từ khóa cố định từ `evidence.context.top_templates`):
 ```logql
-{source="bgl", template_id="-1"}
+{source="bgl"} |= "<CUM_TU_KHOA_MAU_LOG>"
 ```
-Lọc các dòng thuộc một `template_id` hiếm cụ thể (lấy ID từ `evidence.context.top_templates`):
+Lọc theo `component` thực tế (lấy từ `evidence.context.top_components`, hoặc bỏ nhãn `component` để tìm trên toàn bộ nguồn `bgl`) và `node` bị ảnh hưởng trong cửa sổ 5 phút:
 ```logql
-{source="bgl", template_id="<RARE_TEMPLATE_ID>"}
+{source="bgl", component="<COMPONENT>"} | json | node="<NODE_ID>"
 ```
-Thống kê phân bố `severity` của các dòng mẫu mới trong 15 phút:
+Thống kê phân bố `severity` theo `component` cho chính cụm mẫu log đang điều tra trong 15 phút:
 ```logql
-sum by (severity) (count_over_time({source="bgl", template_id="-1"}[15m]))
+sum by (severity, component) (count_over_time({source="bgl"} |= "<CUM_TU_KHOA_MAU_LOG>" [15m]))
 ```
+*(Giai đoạn tích hợp pipeline Tuần 7 — khi `template_id` được bổ sung vào JSON line, không làm stream label — có thể lọc trực tiếp bằng: `{source="bgl"} | json | template_id="-1"`).*
 
 ### 3.2. Kiểm tra lịch sử cảnh báo cùng loại trên PostgreSQL
 ```sql
@@ -80,7 +83,7 @@ LIMIT 20;
    - Ghi nhận mẫu log vào issue bảo trì để tinh chỉnh `[MASKING]` hoặc `sim_th` trong `config/drain3.ini` ở chu kỳ re-train định kỳ.
 
 ## 6. Đường leo thang sự cố (Escalation Path)
-- **L1 (Kỹ sư trực NOC):** Mở Loki đọc nội dung thực tế của `template_id="-1"`, đối chiếu lịch bảo trì/deploy.
+- **L1 (Kỹ sư trực NOC):** Mở Loki lọc nội dung log theo cụm từ khóa mẫu từ `evidence.context.top_templates` (hoặc `| json | template_id="-1"` khi tích hợp Tuần 7), đối chiếu lịch bảo trì/deploy.
 - **L2 (Kỹ sư Hệ thống / Mạng):** Leo thang khi mẫu log mới báo lỗi phần cứng/mạng hoặc ảnh hưởng nhiều node (`f_n_nodes >= 5`).
 - **Đội AIOps / ML (Huy & Kiệt):** Chuyển ticket khi xác định nguyên nhân là Drain3 masking drift cần cập nhật `drain3.ini`.
 
@@ -91,5 +94,6 @@ Cập nhật qua `PATCH /alerts/{alert_id}/feedback`:
 - `FALSE_POSITIVE`: Drain3 tách nhầm template do biến động chuỗi chưa được mask.
 
 ## 8. Tài liệu tham chiếu & Lịch sử thay đổi
-- Tham chiếu: `config/drain3.ini`, `src/templates/log_template_extractor.py`, `reports/drain3/drain3_trial_200k.txt`, `reports/features/h5_templates.csv`.
+- Tham chiếu: `config/drain3.ini`, `src/templates/log_template_extractor.py`, `docs/loki_logql.md` (nhánh `feat/h9-loki-push`), `reports/drain3/drain3_trial_200k.txt`, `reports/features/h5_templates.csv`.
 - `v1.0.0` (28/11/2026): Soạn thảo bản v1 chuẩn NOC/SOC cho Task K10.3.
+- `v1.0.1` (04/12/2026): Đồng bộ cú pháp LogQL theo 3 nhãn thực tế của H9 (`source`, `severity`, `component`) và ghi chú hướng tích hợp trường JSON `template_id` ở Tuần 7.

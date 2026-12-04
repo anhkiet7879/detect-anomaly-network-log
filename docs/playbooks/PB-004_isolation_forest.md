@@ -1,7 +1,7 @@
 ---
 playbook_id: "PB-004"
 title: "Xử lý bất thường tương quan đa chiều (Isolation Forest)"
-version: "1.0.0"
+version: "1.0.1"
 status: "ACTIVE"
 owner: "NOC / AIOps Team N3.10"
 sources: ["bgl"]
@@ -41,14 +41,20 @@ sla_minutes:
    - Nếu đồng thời kích hoạt cùng `Rule_FATAL` hoặc `Baseline_ZScore` $\rightarrow$ ưu tiên xử lý mức `CRITICAL`.
 
 ## 3. Lệnh truy vấn điều tra (LogQL & SQL)
-### 3.1. Truy vấn log thô trên Grafana Loki (LogQL)
-Xem phân bố log theo `severity` và `template_id` trong đúng cửa sổ 5 phút bị gắn cờ:
+### 3.1. Truy vấn log thô trên Grafana Loki (LogQL — chuẩn H9)
+*(Stream labels chuẩn H9: `source`, `severity`, `component`; lọc `node` qua `| json`).*
+
+Xem phân bố log theo `severity` và `component` trong đúng cửa sổ 5 phút bị gắn cờ:
 ```logql
-topk(10, sum by (severity, template_id) (count_over_time({source="bgl"}[5m])))
+topk(10, sum by (severity, component) (count_over_time({source="bgl"}[5m])))
 ```
-Nếu `top_features` chỉ ra bất thường ở các mẫu mới hoặc lỗi `ERROR`/`WARNING`:
+Nếu `top_features` chỉ ra bất thường ở nhóm lỗi `FATAL`/`FAILURE`/`ERROR`/`WARNING`:
 ```logql
 {source="bgl", severity=~"FATAL|FAILURE|ERROR|WARNING"}
+```
+Lọc sâu vào `node` nghi vấn (lấy từ `evidence.context.top_nodes`):
+```logql
+{source="bgl"} | json | node="<NODE_ID>"
 ```
 
 ### 3.2. So sánh cửa sổ bất thường với 6 cửa sổ liền trước trên PostgreSQL
@@ -78,7 +84,7 @@ ORDER BY epoch ASC;
    - Theo dõi điểm Isolation Forest trên 3 cửa sổ 5 phút kế tiếp quay về dưới `threshold`.
 
 ## 6. Đường leo thang sự cố (Escalation Path)
-- **L1 (Kỹ sư trực NOC):** Đọc `top_features`, kiểm tra 10 mẫu log đứng đầu trên Loki trong vòng 15 phút (5 phút nếu `CRITICAL`).
+- **L1 (Kỹ sư trực NOC):** Đọc `top_features`, kiểm tra phân bố `severity`/`component` đứng đầu trên Loki và truy vết mẫu log nghi vấn bằng cụm từ khóa từ `evidence.context.top_templates` (`|= "<CUM_TU_KHOA>"`) trong vòng 15 phút (5 phút nếu `CRITICAL`).
 - **L2 (Kỹ sư Hạ tầng / Mạng):** Leo thang khi xác nhận tương quan bất thường trên nhiều node/component hoặc cảnh báo kéo dài > 10 phút.
 - **Đội AIOps / ML (Huy & Kiệt):** Chuyển ticket phân tích định kỳ nếu mô hình sinh nhiều `FALSE_POSITIVE` do thay đổi phân phối tải (concept drift) cần hiệu chỉnh `contamination` / tái huấn luyện.
 
@@ -95,5 +101,6 @@ Phản hồi của kỹ sư vận hành cho PB-004 đặc biệt quan trọng đ
 - Gắn `BENIGN` nếu trùng lịch bảo trì/chạy job hợp lệ.
 
 ## 8. Tài liệu tham chiếu & Lịch sử thay đổi
-- Tham chiếu: `config/detection.yaml` (mục `isolation_forest`), `docs/evidence_schema.md`, `src/alert/evidence.py`, `src/evaluation/runner.py`.
+- Tham chiếu: `config/detection.yaml` (mục `isolation_forest`), `docs/evidence_schema.md`, `docs/loki_logql.md` (nhánh `feat/h9-loki-push`), `src/alert/evidence.py`, `src/evaluation/runner.py`.
 - `v1.0.0` (28/11/2026): Soạn thảo bản v1 chuẩn NOC/SOC cho Task K10.4.
+- `v1.0.1` (04/12/2026): Đồng bộ cú pháp LogQL theo 3 nhãn thực tế của H9 (`source`, `severity`, `component`) và lọc `node` qua `| json`.

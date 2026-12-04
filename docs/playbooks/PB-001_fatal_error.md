@@ -1,7 +1,7 @@
 ---
 playbook_id: "PB-001"
 title: "Xử lý lỗi nghiêm trọng FATAL & Sự cố phần cứng/Kernel"
-version: "1.0.0"
+version: "1.0.1"
 status: "ACTIVE"
 owner: "NOC / AIOps Team N3.10"
 sources: ["bgl"]
@@ -39,7 +39,9 @@ sla_minutes:
    - Nếu có mặt `Isolation_Forest` hoặc `Baseline_ZScore` $\rightarrow$ độ tin cậy sự cố rất cao, ưu tiên xử lý ngay.
 
 ## 3. Lệnh truy vấn điều tra (LogQL & SQL)
-### 3.1. Truy vấn log thô trên Grafana Loki (LogQL)
+### 3.1. Truy vấn log thô trên Grafana Loki (LogQL — chuẩn H9)
+*(Stream labels chuẩn H9: `source`, `severity`, `component`; trường `node`, `line_no`, `message` nằm trong JSON line).*
+
 Xem toàn bộ dòng log `FATAL` / `FAILURE` trong cửa sổ sự cố (mở rộng ±5 phút quanh `ts_utc`):
 ```logql
 {source="bgl", severity=~"FATAL|FAILURE"}
@@ -48,9 +50,13 @@ Lọc nhanh các mẫu lỗi Kernel / Panic / Control stream điển hình:
 ```logql
 {source="bgl", severity="FATAL"} |~ "(data TLB error|data storage interrupt|rts panic|machine check|ciod: failed)"
 ```
-Đếm tần suất lỗi theo `template_id` trong 15 phút gần nhất:
+Đếm tần suất lỗi `FATAL` theo `component` trong 15 phút gần nhất:
 ```logql
-topk(5, sum by (template_id) (count_over_time({source="bgl", severity="FATAL"}[15m])))
+topk(5, sum by (component) (count_over_time({source="bgl", severity="FATAL"}[15m])))
+```
+Lọc log của một `node` nghi vấn cụ thể (lấy từ `evidence.context.top_nodes`):
+```logql
+{source="bgl", severity="FATAL"} | json | node="<NODE_ID>"
 ```
 
 ### 3.2. Truy vấn chuỗi thời gian trên PostgreSQL
@@ -83,7 +89,7 @@ ORDER BY epoch ASC;
    - Theo dõi ít nhất **3 cửa sổ 5 phút liên tiếp (15 phút)** trên Grafana Dashboard 1: xác nhận `f_sev_FATAL == 0` và không còn cảnh báo lặp.
 
 ## 6. Đường leo thang sự cố (Escalation Path)
-- **L1 (Kỹ sư trực NOC):** Thực hiện Triage trong 5 phút (CRITICAL) / 15 phút (HIGH), xác định `top_nodes` và `top_templates` trên Loki.
+- **L1 (Kỹ sư trực NOC):** Thực hiện Triage trong 5 phút (CRITICAL) / 15 phút (HIGH), xác định `component` đứng đầu trên Loki và lọc theo `node` (`| json | node="<NODE_ID>"`) cùng cụm từ khóa từ `evidence.context.top_templates` (`|= "<CUM_TU_KHOA>"`).
 - **L2 (Kỹ sư Hệ thống / Mạng lõi):** Leo thang ngay khi `f_n_nodes >= 10`, hoặc lỗi kéo dài > 10 phút (`duration_sec > 600`), hoặc liên quan `LINKCARD` / `KERNSTOR`.
 - **L3 / Vendor Phần cứng:** Leo thang khi lỗi `KERNMC` / `PGOOD IS NOT ASSERTED` / `ddr excessive soft failures` lặp lại sau khi khởi động lại.
 
@@ -99,5 +105,6 @@ Gọi API `PATCH /alerts/{alert_id}/feedback` sau khi xử lý xong:
 *(Gắn `FALSE_POSITIVE` nếu dòng FATAL thực tế chỉ là log thông tin cấu hình/diagnostic không ảnh hưởng dịch vụ, giúp đội AIOps tinh chỉnh danh sách loại trừ).*
 
 ## 8. Tài liệu tham chiếu & Lịch sử thay đổi
-- Tham chiếu: `docs/alert_schema.md`, `docs/evidence_schema.md`, `config/detection.yaml`, `reports/parser/bgl_parsed_quality.txt`.
+- Tham chiếu: `docs/alert_schema.md`, `docs/evidence_schema.md`, `docs/loki_logql.md` (nhánh `feat/h9-loki-push`), `config/detection.yaml`, `reports/parser/bgl_parsed_quality.txt`.
 - `v1.0.0` (28/11/2026): Soạn thảo bản v1 chuẩn NOC/SOC cho Task K10.1.
+- `v1.0.1` (04/12/2026): Đồng bộ cú pháp LogQL theo 3 nhãn thực tế của H9 (`source`, `severity`, `component`) và lọc `node` qua `| json`.

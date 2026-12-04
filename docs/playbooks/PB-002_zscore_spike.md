@@ -1,7 +1,7 @@
 ---
 playbook_id: "PB-002"
 title: "Xử lý tăng đột biến lưu lượng log (Z-score / Log Storm)"
-version: "1.0.0"
+version: "1.0.1"
 status: "ACTIVE"
 owner: "NOC / AIOps Team N3.10"
 sources: ["bgl"]
@@ -40,14 +40,20 @@ Mục tiêu quan trọng nhất của PB-002 là **phân biệt 3 kịch bản**
    - BGL có nhiều khoảng trống mất log > 1 giờ; kiểm tra xem trước cửa sổ này hệ thống có vừa bị gián đoạn truyền log rồi đẩy dồn (log burst sau reconnect) hay không.
 
 ## 3. Lệnh truy vấn điều tra (LogQL & SQL)
-### 3.1. Truy vấn log thô trên Grafana Loki (LogQL)
+### 3.1. Truy vấn log thô trên Grafana Loki (LogQL — chuẩn H9)
+*(Stream labels chuẩn H9: `source`, `severity`, `component`; trường `node`, `message` nằm trong JSON line).*
+
 Xem tốc độ sinh log theo từng mức `severity` trong 30 phút quanh sự cố:
 ```logql
 sum by (severity) (count_over_time({source="bgl"}[5m]))
 ```
-Tìm Top-5 mẫu log gây bão (chiếm nhiều dòng nhất):
+Tìm Top-5 `component` phát sinh bão log lớn nhất trong cửa sổ 5 phút:
 ```logql
-topk(5, sum by (template_id) (count_over_time({source="bgl"}[5m])))
+topk(5, sum by (component) (count_over_time({source="bgl"}[5m])))
+```
+Tìm Top-5 `node` gây bão log (trích từ JSON line):
+```logql
+topk(5, sum by (node) (count_over_time({source="bgl"} | json [5m])))
 ```
 
 ### 3.2. Truy vấn đối chiếu baseline trên PostgreSQL
@@ -77,7 +83,7 @@ ORDER BY epoch ASC;
    - Xác nhận Z-score trên các cửa sổ 5 phút kế tiếp giảm về dưới ngưỡng `3.0` trên Grafana Dashboard 1.
 
 ## 6. Đường leo thang sự cố (Escalation Path)
-- **L1 (Kỹ sư trực NOC):** Xác định Top-5 `template_id` gây bão trên Loki và phân biệt bão lỗi thật vs tải hợp lệ.
+- **L1 (Kỹ sư trực NOC):** Xác định Top-5 `component`/`node` gây bão trên Loki và phân biệt bão lỗi thật vs tải hợp lệ.
 - **L2 (Kỹ sư Hạ tầng / Observability):** Leo thang khi `z >= 5.0` kéo dài > 10 phút, hoặc có dấu hiệu nghẽn tài nguyên Loki/Disk, hoặc kèm lỗi mạng diện rộng.
 - **L3 (Kỹ sư Ứng dụng / Hệ thống lõi):** Leo thang khi cần can thiệp mã nguồn/cấu hình logging của tiến trình gây bão.
 
@@ -88,5 +94,6 @@ Gửi phản hồi qua `PATCH /alerts/{alert_id}/feedback`:
 - `FALSE_POSITIVE`: Ngưỡng Z-score chưa phù hợp với biến động lưu lượng bình thường.
 
 ## 8. Tài liệu tham chiếu & Lịch sử thay đổi
-- Tham chiếu: `config/detection.yaml` (mục `zscore`), `docs/severity_rules.md`, `reports/parser/bgl_episodes_quality.txt`.
+- Tham chiếu: `config/detection.yaml` (mục `zscore`), `docs/severity_rules.md`, `docs/loki_logql.md` (nhánh `feat/h9-loki-push`), `reports/parser/bgl_episodes_quality.txt`.
 - `v1.0.0` (28/11/2026): Soạn thảo bản v1 chuẩn NOC/SOC cho Task K10.2.
+- `v1.0.1` (04/12/2026): Đồng bộ cú pháp LogQL theo 3 nhãn thực tế của H9 (`source`, `severity`, `component`) và lọc `node` qua `| json`.
