@@ -234,7 +234,7 @@ class EvaluationRunner:
         )
         if not os.path.exists(eps_path):
             eps_path = os.path.join(PROJECT_ROOT, "reports/bgl_episodes.csv")
-        
+
         self.episodes_df = pd.read_csv(eps_path) if os.path.exists(eps_path) else None
 
         self.splitter = TimeSeriesDataSplitter.from_yaml(config_path, episodes_df=self.episodes_df)
@@ -376,21 +376,49 @@ class EvaluationRunner:
             if unknown_detectors:
                 raise ValueError(f"Unknown output.prediction_detectors: {', '.join(sorted(unknown_detectors))}")
 
-        # Tính tổng hợp Mean ± Std cho từng detector qua các kịch bản
+
+        # Tính tổng hợp Mean ± Std theo từng scenario và detector,
+        # đồng thời bổ sung kết quả Overall theo từng detector.
         summary_rows = []
         metric_cols = ["Precision", "Recall", "F1", "Accuracy", "MCC"]
 
-        for (sc_name, det_name), g in df_all.groupby(["scenario", "detector"]):
-            row = {"scenario": sc_name, "detector": det_name, "folds": len(g)}
-            for m in metric_cols:
-                mean_val = g[m].mean()
-                std_val = g[m].std(ddof=0) if len(g) > 1 else 0.0
-                row[f"{m}_mean"] = mean_val
-                row[f"{m}_std"] = std_val
-                row[f"{m} (Mean±Std)"] = f"{mean_val:.4f} ± {std_val:.4f}"
-            summary_rows.append(row)
+        def build_summary_row(group, scenario_name, detector_name):
+            row = {
+                "scenario": scenario_name,
+                "detector": detector_name,
+                "folds": len(group),
+            }
+
+            for metric in metric_cols:
+                mean_val = group[metric].mean()
+
+                # Chỉ có một fold thì không thể hiện Std bằng 0.
+                std_val = group[metric].std(ddof=0) if len(group) > 1 else float("nan")
+
+                row[f"{metric}_mean"] = mean_val
+                row[f"{metric}_std"] = std_val
+
+                std_text = f"{std_val:.4f}" if pd.notna(std_val) else "n/a"
+                row[f"{metric} (Mean±Std)"] = f"{mean_val:.4f} ± {std_text}"
+
+            return row
+
+        # Tổng hợp theo từng scenario.
+        for (scenario_name, detector_name), group in df_all.groupby(
+            ["scenario", "detector"]
+        ):
+            summary_rows.append(
+                build_summary_row(group, scenario_name, detector_name)
+            )
+
+        # Tổng hợp Overall: tất cả fold của từng detector qua mọi scenario.
+        for detector_name, group in df_all.groupby("detector"):
+            summary_rows.append(
+                build_summary_row(group, "Overall", detector_name)
+            )
 
         df_summary = pd.DataFrame(summary_rows)
+
 
         # Lưu kết quả
         raw_csv_path = os.path.join(self.reports_dir, "evaluation_folds_raw.csv")
