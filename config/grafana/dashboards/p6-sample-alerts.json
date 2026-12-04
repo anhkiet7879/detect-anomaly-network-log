@@ -1,0 +1,138 @@
+{
+  "uid": "p6-sample-alerts",
+  "title": "P6 - Cảnh báo mẫu",
+  "description": "Dữ liệu tổng hợp dùng để kiểm thử kết nối PostgreSQL và bộ lọc Grafana.",
+  "schemaVersion": 40,
+  "version": 1,
+  "timezone": "utc",
+  "time": {
+    "from": "2026-11-30T00:00:00.000Z",
+    "to": "2026-12-01T00:00:00.000Z"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "vnpt-postgres"
+        },
+        "query": "SELECT DISTINCT source FROM public.alerts ORDER BY source",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allowCustomValue": false,
+        "allValue": "",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "severity",
+        "label": "Severity",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "vnpt-postgres"
+        },
+        "query": "SELECT DISTINCT severity FROM public.alerts ORDER BY severity",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allowCustomValue": false,
+        "allValue": "",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Cảnh báo mẫu",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 18
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "displayName",
+                "value": "Thời gian (UTC)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alert_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Chi tiết cảnh báo",
+                    "url": "${__data.fields[\"detail_url\"]:raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "detail_url"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "enablePagination": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n    to_timestamp(a.ts_epoch) AS \"time\",\n    a.source,\n    a.severity,\n    a.detector,\n    a.alert_type,\n    a.title,\n    a.score,\n    a.threshold,\n    a.status,\n    a.alert_id,\n    '/d/p7-alert-detail?var-alert_id=' || regexp_replace(encode(convert_to(a.alert_id, 'UTF8'), 'hex'), '([0-9a-f]{2})', '%\\1', 'g')\n        || '&from=' || (a.ts_epoch * 1000)::text\n        || '&to=' || ((a.ts_epoch + window_bounds.duration_sec) * 1000)::text AS detail_url\nFROM public.alerts AS a\nCROSS JOIN LATERAL (SELECT CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS duration_sec) AS window_bounds\nWHERE $__unixEpochFilter(a.ts_epoch)\n  AND a.source = ANY (ARRAY[${source:sqlstring}]::text[])\n  AND a.severity = ANY (ARRAY[${severity:sqlstring}]::text[])\nORDER BY a.ts_epoch DESC, a.alert_id DESC\nLIMIT 200;"
+        }
+      ]
+    }
+  ]
+}

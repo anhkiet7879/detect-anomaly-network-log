@@ -1,0 +1,31 @@
+# Use with docker-compose.yml in the p7-test project.
+name: p7-test
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: vnpt_log_p7
+      P7_GRAFANA_DB_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:?Set a distinct password for p7_grafana}
+    ports: !override
+      - "127.0.0.1:35432:5432"
+    volumes:
+      - ./database/p7-grafana-role.sh:/docker-entrypoint-initdb.d/02-p7-grafana-role.sh:ro
+
+  loki:
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+      - -validation.reject-old-samples=false
+      - -boltdb.shipper.resync-interval=5s
+    ports: !override
+      - "127.0.0.1:33100:3100"
+
+  grafana:
+    environment:
+      POSTGRES_DB: vnpt_log_p7
+      POSTGRES_USER: p7_grafana
+      POSTGRES_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:?Set a distinct password for p7_grafana}
+    ports: !override
+      - "127.0.0.1:33000:3000"
+    volumes:
+      - ./config/grafana/provisioning/dashboards/p7.yaml:/etc/grafana/provisioning/dashboards/p7.yaml:ro
+      - ./config/grafana/dashboards/p6-sample-alerts.json:/var/lib/grafana/p7-dashboards/p6-sample-alerts.json:ro
+      - ./config/grafana/dashboards/p7-alert-detail.json:/var/lib/grafana/p7-dashboards/p7-alert-detail.json:ro
