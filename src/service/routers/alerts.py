@@ -1,17 +1,20 @@
-"""Endpoint lọc và phân trang danh sách alert."""
+"""Endpoint alert: danh sách (H10), chi tiết và phản hồi của kỹ sư (H11)."""
 
 import math
 from datetime import datetime
 from typing import Literal, Optional
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from src.service.alert_links import build_loki_query
+from src.service.playbooks import PlaybookProvider, get_playbook_provider
 from src.service.repository import AlertFilters, AlertRepository, get_alert_repository
-from src.service.schemas import AlertListResponse
+from src.service.schemas import AlertDetail, AlertListResponse, FeedbackRequest
 
 
 router = APIRouter()
+ALERT_ID = Path(..., min_length=1, max_length=64)
 
 
 def _epoch(value: Optional[datetime], name: str) -> Optional[int]:
@@ -69,3 +72,41 @@ def list_alerts(
     except psycopg.OperationalError as exc:
         raise HTTPException(status_code=503, detail="Không kết nối được PostgreSQL") from exc
     return AlertListResponse(total=total, limit=limit, offset=offset, items=items)
+
+
+def _to_detail(row: dict, playbooks: PlaybookProvider) -> AlertDetail:
+    """Ghép bản ghi Postgres với playbook và câu LogQL sang log thô."""
+    playbook_id = row.get("playbook_id")
+    playbook = playbooks.get(playbook_id) if playbook_id else None
+    try:
+        loki_query = build_loki_query(row)
+    except (ValueError, KeyError, TypeError):
+        loki_query = None
+    return AlertDetail(**row, playbook=playbook, loki_query=loki_query)
+
+
+@router.get("/alerts/{alert_id}", response_model=AlertDetail)
+def get_alert(
+    alert_id: str = ALERT_ID,
+    repository: AlertRepository = Depends(get_alert_repository),
+    playbooks: PlaybookProvider = Depends(get_playbook_provider),
+) -> AlertDetail:
+    """Chi tiết một alert: evidence đầy đủ, playbook, câu LogQL để mở log thô."""
+    row = repository.get_alert(alert_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy alert")
+    return _to_detail(row, playbooks)
+
+
+@router.patch("/alerts/{alert_id}/feedback", response_model=AlertDetail)
+def update_feedback(
+    body: FeedbackRequest,
+    alert_id: str = ALERT_ID,
+    repository: AlertRepository = Depends(get_alert_repository),
+    playbooks: PlaybookProvider = Depends(get_playbook_provider),
+) -> AlertDetail:
+    """Ghi kết luận của kỹ sư (status, nhãn, ghi chú); không sửa score/evidence."""
+    row = repository.update_feedback(alert_id, body.changes())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy alert")
+    return _to_detail(row, playbooks)

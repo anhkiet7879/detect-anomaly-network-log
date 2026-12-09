@@ -30,6 +30,13 @@ LIST_COLUMNS = (
     "severity_score, score, threshold, title, playbook_id, status, operator_label"
 )
 
+DETAIL_COLUMNS = (
+    LIST_COLUMNS + ", description, evidence, dedup_key, created_at, operator_note, reviewed_at"
+)
+
+# Chỉ 3 cột này được sửa qua PATCH feedback; tên cột lấy từ whitelist, giá trị qua params.
+FEEDBACK_COLUMNS = ("status", "operator_label", "operator_note")
+
 SORT_SQL = {
     "ts_desc": "ts_epoch DESC, alert_id DESC",
     "ts_asc": "ts_epoch ASC, alert_id ASC",
@@ -75,6 +82,31 @@ def build_alert_list_query(filters: AlertFilters) -> Tuple[str, str, Dict[str, A
     return count_sql, list_sql, params
 
 
+def build_alert_detail_query(alert_id: str) -> Tuple[str, Dict[str, Any]]:
+    """SQL lấy đủ cột một alert."""
+    return (
+        f"SELECT {DETAIL_COLUMNS} FROM public.alerts WHERE alert_id = %(alert_id)s",
+        {"alert_id": alert_id},
+    )
+
+
+def build_feedback_update(alert_id: str, changes: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """SQL UPDATE các cột feedback đã gửi, luôn ghi reviewed_at = thời điểm hiện tại."""
+    unknown = set(changes) - set(FEEDBACK_COLUMNS)
+    if unknown:
+        raise ValueError(f"Cột không được phép sửa: {sorted(unknown)}")
+    if not changes:
+        raise ValueError("Không có cột nào để cập nhật")
+    assignments = [f"{column} = %({column})s" for column in FEEDBACK_COLUMNS if column in changes]
+    assignments.append("reviewed_at = CURRENT_TIMESTAMP")
+    sql = (
+        f"UPDATE public.alerts SET {', '.join(assignments)} "
+        f"WHERE alert_id = %(alert_id)s RETURNING {DETAIL_COLUMNS}"
+    )
+    params: Dict[str, Any] = {"alert_id": alert_id, **changes}
+    return sql, params
+
+
 class AlertRepository:
     """Đọc tổng số và trang alert từ PostgreSQL."""
 
@@ -91,6 +123,27 @@ class AlertRepository:
             rows = cursor.fetchall()
         total = total_row["total"] if isinstance(total_row, dict) else total_row[0]
         return int(total), [dict(row) for row in rows]
+
+    def get_alert(self, alert_id: str) -> Optional[dict]:
+        """Trả một alert đủ cột, hoặc None nếu không có."""
+        sql, params = build_alert_detail_query(alert_id)
+        with self.conn.cursor() as cursor:
+            cursor.execute(sql, params)
+            row = cursor.fetchone()
+        return dict(row) if row is not None else None
+
+    def update_feedback(self, alert_id: str, changes: Dict[str, Any]) -> Optional[dict]:
+        """Cập nhật feedback và commit; trả bản ghi sau khi sửa, hoặc None nếu không có alert."""
+        sql, params = build_feedback_update(alert_id, changes)
+        try:
+            with self.conn.cursor() as cursor:
+                cursor.execute(sql, params)
+                row = cursor.fetchone()
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        return dict(row) if row is not None else None
 
 
 def get_alert_repository(conn: Connection = Depends(get_db)) -> AlertRepository:

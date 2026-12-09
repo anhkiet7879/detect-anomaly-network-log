@@ -1,7 +1,7 @@
-# Thiết kế API FastAPI — H10 (bản nháp v0.2, 04/12/2026)
+# Thiết kế API FastAPI — H10/H11 (bản nháp v0.3, 09/12/2026)
 
 **Người phụ trách:** Huy (H10–H11) · **Liên quan:** `database/init.sql` (P5), `docs/alert_schema.md` (K3), `docs/evidence_schema.md` (K8, PR #87), `docs/loki_logql.md` (H9)
-**Trạng thái:** Đang triển khai khung H10. Bước 1 chỉ có health, danh sách alert, kiểm tra/lưu file ingest và tra trạng thái job; pipeline ingest chưa được nối.
+**Trạng thái:** Đã có đủ 6 endpoint. `/ingest` mới kiểm tra/lưu file, pipeline chưa nối (H10 bước 2). H11 (chi tiết alert + feedback) xong 09/12.
 
 ## 1. Vai trò của API trong PoC
 
@@ -60,13 +60,47 @@ Tiền tố phiên bản: chưa dùng `/v1` cho PoC (ghi lại nếu nhóm muố
 Danh sách **không** trả `evidence` (khối JSON lớn) — xem ở `GET /alerts/{id}`.
 Tên detector hiện dùng: `Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`.
 
-## 4. `GET /alerts/{alert_id}` (H11 — chốt hình dạng trước)
+## 4. H11 — chi tiết alert và phản hồi của kỹ sư
 
-Trả đủ 16 trường K3 + 4 cột feedback, cộng thêm:
-- `playbook`: nội dung playbook theo `playbook_id` (nguồn: bộ nạp playbook K9, PR #88).
-- `loki_query`: chuỗi LogQL + khoảng thời gian để mở log thô, VD `{source="bgl"}` trong `[ts_epoch, ts_epoch + duration_sec)`. Khớp nhãn H9 (`source`, `severity`, `component`).
+### 4.1. `GET /alerts/{alert_id}`
 
-`404` nếu không có `alert_id`.
+Trả đủ 16 trường K3 + 4 cột feedback (`status`, `operator_label`, `operator_note`, `reviewed_at`) + `created_at`, thêm 2 trường do API ghép:
+
+- `playbook`: nội dung playbook theo `playbook_id`, lấy qua bộ nạp K9 (`src/alert/playbook_loader.py`). Bỏ `file_path` khỏi phản hồi. Trả `null` nếu bộ nạp chưa có trong code (K9 #88/#89 chưa merge), playbook lỗi định dạng, hoặc không có `playbook_id` đó. Alert vẫn được trả bình thường.
+- `loki_query`: câu LogQL `{source="<source>"}` + `start` (gồm) / `end` (không gồm), dạng ISO UTC và epoch giây. Khoảng thời gian:
+  - Alert một cửa sổ: `[evidence.window.ts_epoch, + evidence.window.duration_sec)`.
+  - Alert đã gộp (K7, có `evidence.deduplication`): từ `first_ts_epoch` tới `last_ts_epoch + duration_sec`.
+  - Thiếu evidence: `[ts_epoch, ts_epoch + 300)`.
+  - `source` phải khớp `^[A-Za-z0-9_-]{1,40}$`, nếu không thì `loki_query = null` (tránh chèn điều kiện vào LogQL).
+
+Kỹ sư dán `logql` vào Grafana Explore, đặt khoảng thời gian **ở chế độ UTC** (xem bẫy lệch 7 tiếng trong `docs/loki_logql.md`). Với cửa sổ có hàng chục nghìn dòng, thêm bộ lọc như `severity="FATAL"` hoặc `|= "..."` để Grafana không cắt ở 1.000 dòng.
+
+Mã lỗi: `404` không có alert; `422` `alert_id` dài hơn 64 ký tự; `503` Postgres không kết nối được.
+
+```powershell
+curl.exe -s http://127.0.0.1:8000/alerts/h10-demo-001
+```
+
+### 4.2. `PATCH /alerts/{alert_id}/feedback`
+
+Body JSON, chỉ trường nào **gửi lên** mới được cập nhật; luôn gán `reviewed_at = CURRENT_TIMESTAMP`. Phản hồi là bản ghi sau khi sửa (cùng dạng 4.1).
+
+| Trường | Giá trị | Ghi chú |
+|---|---|---|
+| `status` | `OPEN` / `ACK` / `RESOLVED` | Không được `null` (cột NOT NULL). |
+| `operator_label` | `TRUE_POSITIVE` / `FALSE_POSITIVE` / `BENIGN` / `null` | `null` = xóa nhãn cũ. |
+| `operator_note` | chuỗi ≤ 2.000 ký tự / `null` | |
+
+- Body rỗng, trường lạ (ví dụ `score`, `evidence`), giá trị ngoài danh sách → `422`, không ghi gì vào DB.
+- Tên cột lấy từ whitelist `FEEDBACK_COLUMNS`, giá trị qua tham số SQL. Lỗi giữa chừng thì rollback.
+- Chưa ràng buộc nghiệp vụ (ví dụ `RESOLVED` phải có nhãn), chờ nhóm thống nhất.
+
+```powershell
+$body = @{ status = "RESOLVED"; operator_label = "FALSE_POSITIVE"; operator_note = "Bao tri dinh ky" } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri http://127.0.0.1:8000/alerts/h10-demo-001/feedback -ContentType "application/json" -Body $body
+```
+
+Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm thực tế và chỉnh ngưỡng trong `config/detection.yaml` về sau. API chỉ ghi nhận đánh giá, không tự đổi ngưỡng hay can thiệp hệ thống.
 
 ## 5. `POST /ingest`
 
@@ -134,6 +168,8 @@ src/service/
     ingest.py
 requirements-api.txt
 tests/test_alert_query_builder.py
+tests/test_alert_links.py
+tests/test_api_alert_detail.py
 tests/test_api_alerts.py
 tests/test_api_health.py
 tests/test_api_ingest.py
@@ -146,7 +182,7 @@ tests/test_api_ingest.py
 | `GET /health` | Khung H10 bước 1 (04/12) |
 | `GET /alerts` | Khung H10 bước 1 (04/12), đọc PostgreSQL thật |
 | `POST /ingest`, `GET /ingest/{job_id}` | Khung H10 bước 1 (04/12), kiểm tra/lưu file; pipeline dự kiến nối ở H10 bước 2 (07/12) |
-| `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}/feedback` | H11 dự kiến 22/12 |
+| `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}/feedback` | H11 (09/12): đọc/ghi PostgreSQL thật; playbook = null cho tới khi K9 merge |
 
 `POST /ingest` bước 1 chưa chạy pipeline và trạng thái job chỉ lưu trong bộ nhớ.
 
