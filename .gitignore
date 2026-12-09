@@ -46,6 +46,7 @@ data/processed/*.csv
 !data/processed/bgl_episodes.csv
 data/features/*.csv
 /reports/evaluation/baseline_predictions.csv
+data/incoming/
 
 # Temporary logs & cache
 *.log
