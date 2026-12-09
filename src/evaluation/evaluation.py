@@ -173,6 +173,21 @@ def validate_fold_data(df):
                 f"Cot {column} phai la so nguyen"
             )
 
+    # Reject empty folds
+    total_counts = df[count_columns].sum(axis=1)
+    empty_folds = df[total_counts == 0]
+
+    if not empty_folds.empty:
+        row = empty_folds.iloc[0]
+
+        raise ValueError(
+            "Fold rong: "
+            f"scenario={row['scenario']}, "
+            f"fold={row['fold']}, "
+            f"detector={row['detector']}. "
+            "Tong TP + FP + FN + TN phai lon hon 0."
+        )
+
     duplicate_columns = ["scenario", "fold", "detector"]
 
     if df.duplicated(subset=duplicate_columns).any():
@@ -504,4 +519,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-	
