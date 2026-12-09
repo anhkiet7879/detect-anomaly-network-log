@@ -202,3 +202,69 @@ def test_loader_reload_is_atomic_and_rejects_duplicate_ids(tmp_path: Path):
     with pytest.raises(ValueError, match="Trùng playbook_id"):
         loader.reload()
     assert [pb.playbook_id for pb in loader.list_playbooks()] == ["PB-001"]
+
+
+@pytest.mark.parametrize(
+    ("opener", "candidate", "closer"),
+    [
+        ("````markdown", "```", "````"),
+        ("````markdown", "~~~~", "````"),
+        ("````markdown", "````text", "````"),
+        ("````markdown", "    ````", "````"),
+        ("~~~markdown", "~~~\u00a0", "~~~"),
+    ],
+)
+def test_validate_playbook_commonmark_fence_length_and_indentation(
+    opener: str, candidate: str, closer: str
+):
+    """Mỗi ứng viên đóng fence sai chuẩn CommonMark không được đóng block code sớm."""
+    fake_headings = "\n".join(f"## {i}. Đề mục giả trong fence" for i in range(1, 8))
+    body = "\n".join([
+        opener,
+        candidate,
+        fake_headings,
+        closer,
+        "## 8. Tài liệu tham chiếu",
+    ])
+    pb = parse_playbook_markdown(_build_raw_playbook(body=body), file_path="fence_cm.md")
+    ok, errors = validate_playbook(pb)
+    assert ok is False
+    for i in range(1, 8):
+        assert any(f"## {i}." in err for err in errors)
+    assert not any("## 8." in err for err in errors)
+
+
+def test_parse_preserves_first_line_indentation_for_heading_validation():
+    """Dòng code thụt 4 dấu cách ngay sau frontmatter không được strip mất thụt lề."""
+    valid_rest = "\n".join(f"## {i}. Mục {i}" for i in range(2, 9))
+    body = f"\n    ## 1. Indented code\n{valid_rest}"
+    pb = parse_playbook_markdown(_build_raw_playbook(body=body), file_path="indented_first.md")
+    assert pb.markdown_body.startswith("    ## 1.")
+    ok, errors = validate_playbook(pb)
+    assert ok is False
+    assert any("## 1." in err for err in errors)
+    for i in range(2, 9):
+        assert not any(f"## {i}." in err for err in errors)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+@pytest.mark.parametrize("ending", ["", "trailing_eol", "whitespace"])
+def test_parse_frontmatter_with_empty_body_reports_empty_markdown_body(eol: str, ending: str):
+    """Frontmatter hợp lệ nhưng body rỗng phải parse được và báo lỗi markdown_body rỗng."""
+    front_only = _build_raw_playbook(body="").rstrip()
+    if eol == "\r\n":
+        front_only = front_only.replace("\n", "\r\n")
+    if ending == "trailing_eol":
+        raw_input = front_only + eol
+    elif ending == "whitespace":
+        raw_input = front_only + eol + "   "
+    else:
+        raw_input = front_only
+
+    pb = parse_playbook_markdown(raw_input, file_path="empty_body.md")
+    assert pb.markdown_body == ""
+    ok, errors = validate_playbook(pb)
+    assert ok is False
+    assert any("markdown_body không được rỗng" in err for err in errors)
+    for i in range(1, 9):
+        assert any(f"## {i}." in err for err in errors)

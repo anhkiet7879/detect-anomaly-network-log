@@ -44,7 +44,9 @@ REQUIRED_SECTIONS: Tuple[str, ...] = (
     "## 8.",
 )
 
-_FRONTMATTER_RE = re.compile(r"^---\s*\r?\n(.*?)\r?\n---\s*\r?\n(.*)$", re.DOTALL)
+_FRONTMATTER_RE = re.compile(r"^---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n(.*))?$", re.DOTALL)
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HEADING2_RE = re.compile(r"^ {0,3}(## .+)$")
 
 
 @dataclass
@@ -128,7 +130,9 @@ def parse_playbook_markdown(raw_text: str, file_path: str = "") -> Playbook:
     if not match:
         raise ValueError(f"File Playbook '{file_path}' thiếu khối YAML Frontmatter (--- ... ---)")
 
-    meta_raw, body = match.group(1), match.group(2).strip()
+    meta_raw = match.group(1)
+    raw_body = match.group(2) or ""
+    body = "" if not raw_body.strip() else re.sub(r"^(?:[ \t]*\r?\n)+", "", raw_body).rstrip()
     meta = yaml.safe_load(meta_raw)
     if not isinstance(meta, Mapping):
         raise ValueError(f"YAML Frontmatter không hợp lệ trong '{file_path}'")
@@ -168,20 +172,29 @@ def parse_playbook_markdown(raw_text: str, file_path: str = "") -> Playbook:
 
 
 def _extract_markdown_headings(body: str) -> List[str]:
-    """Trích xuất các dòng heading Markdown cấp 2 ngoài code block (``` hoặc ~~~)."""
+    """Trích xuất các dòng heading Markdown cấp 2 ngoài code block (CommonMark ``` hoặc ~~~)."""
     headings: List[str] = []
     fence_char: Optional[str] = None
+    fence_len: int = 0
     for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            ch = stripped[0]
+        raw_line = line.rstrip("\r\n")
+        m = _FENCE_RE.match(raw_line)
+        if m:
+            marker, rest = m.group(1), m.group(2)
+            ch = marker[0]
             if fence_char is None:
-                fence_char = ch
-            elif fence_char == ch:
+                if not (ch == "`" and "`" in rest):
+                    fence_char = ch
+                    fence_len = len(marker)
+                    continue
+            elif ch == fence_char and len(marker) >= fence_len and not rest.strip(" \t"):
                 fence_char = None
-            continue
-        if fence_char is None and stripped.startswith("## "):
-            headings.append(stripped)
+                fence_len = 0
+                continue
+        if fence_char is None:
+            hm = _HEADING2_RE.match(raw_line)
+            if hm:
+                headings.append(hm.group(1).strip())
     return headings
 
 
@@ -206,7 +219,9 @@ def validate_playbook(pb: Playbook) -> Tuple[bool, List[str]]:
         val = pb.sla_minutes.get(lvl) if isinstance(pb.sla_minutes, Mapping) else None
         if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
             errors.append(f"sla_minutes thiếu hoặc không hợp lệ cho mức '{lvl}'")
-    headings = _extract_markdown_headings(pb.markdown_body)
+    if not isinstance(pb.markdown_body, str) or not pb.markdown_body.strip():
+        errors.append("markdown_body không được rỗng")
+    headings = _extract_markdown_headings(pb.markdown_body if isinstance(pb.markdown_body, str) else "")
     for prefix in REQUIRED_SECTIONS:
         if not any(h.startswith(prefix) for h in headings):
             errors.append(f"Thiếu đề mục bắt buộc '{prefix}' trong nội dung Playbook")
