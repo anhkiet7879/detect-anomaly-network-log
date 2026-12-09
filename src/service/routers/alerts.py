@@ -1,5 +1,6 @@
 """Endpoint lọc và phân trang danh sách alert."""
 
+import math
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -42,6 +43,8 @@ def list_alerts(
     repository: AlertRepository = Depends(get_alert_repository),
 ) -> AlertListResponse:
     """Lọc danh sách alert; không tải khối evidence lớn."""
+    if min_score is not None and not math.isfinite(min_score):
+        raise HTTPException(status_code=422, detail="min_score phải là số hữu hạn")
     from_epoch = _epoch(from_value, "from")
     to_epoch = _epoch(to_value, "to")
     if from_epoch is not None and to_epoch is not None and from_epoch >= to_epoch:

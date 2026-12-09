@@ -1,6 +1,12 @@
 from pathlib import Path
 
 import pytest
+
+# Test API cần requirements-api.txt; máy chưa cài thì bỏ qua thay vì vỡ lúc collect.
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+pytest.importorskip("psycopg")
+
 from fastapi.testclient import TestClient
 
 from src.service.config import Settings, get_settings
@@ -136,3 +142,30 @@ def test_filename_is_sanitized_inside_job_directory(api):
     result = response.json()
     assert result["file_name"] == "evil_name.log"
     assert (settings.incoming_dir / result["job_id"] / "evil_name.log").is_file()
+
+
+def test_bad_line_examples_are_numbered_from_one(api):
+    client, _, _ = api
+    content = "dong rac khong phai BGL\n".encode("utf-8")
+
+    response = post_file(client, content)
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["examples"][0]["line_no"] == 1
+
+
+def test_unexpected_error_still_removes_job_dir(api, monkeypatch):
+    from src.service.routers import ingest as ingest_router
+
+    client, store, settings = api
+
+    def broken_sample(*args, **kwargs):
+        raise OSError("disk error giả lập")
+
+    monkeypatch.setattr(ingest_router, "_sample_lines", broken_sample)
+
+    with pytest.raises(OSError):
+        post_file(client, f"{VALID_1}\n".encode("utf-8"))
+
+    assert list(settings.incoming_dir.iterdir()) == []
+    assert store.has_running() is False

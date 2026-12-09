@@ -1,7 +1,13 @@
 from datetime import datetime, timezone
 
-import psycopg
 import pytest
+
+# Test API cần requirements-api.txt; máy chưa cài thì bỏ qua thay vì vỡ lúc collect.
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+pytest.importorskip("psycopg")
+
+import psycopg
 from fastapi.testclient import TestClient
 
 from src.service.main import create_app
@@ -145,3 +151,13 @@ def test_postgres_operational_error_returns_safe_503(api):
     assert response.status_code == 503
     assert response.json() == {"detail": "Không kết nối được PostgreSQL"}
     assert "password" not in response.text
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_non_finite_min_score_is_rejected(api, value):
+    client, repository = api
+
+    response = client.get("/alerts", params={"min_score": value})
+
+    assert response.status_code == 422
+    assert repository.filters is None

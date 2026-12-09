@@ -37,8 +37,8 @@ def _sample_lines(path: Path, max_lines: int) -> list[Tuple[int, str]]:
             raw = stream.readline()
             if not raw:
                 break
-            line_no = physical_line
             physical_line += 1
+            line_no = physical_line  # đánh số từ 1 như số dòng trong trình soạn thảo
             if b"\x00" in raw:
                 raise ValueError("File nhị phân, không phải log văn bản")
             try:
@@ -54,7 +54,7 @@ def _sample_lines(path: Path, max_lines: int) -> list[Tuple[int, str]]:
 
 
 def _remove_job_dir(path: Path) -> None:
-    """Xóa thư mục tạm của upload bị từ chối."""
+    """Xóa thư mục tạm của upload bị từ chối hoặc lỗi giữa chừng."""
     shutil.rmtree(path, ignore_errors=True)
 
 
@@ -130,7 +130,8 @@ async def ingest(
             sample_bad_lines=len(bad),
             message=message,
         )
-    except HTTPException:
+    except BaseException:
+        # Mọi lỗi (từ chối 4xx, OSError, client ngắt kết nối, task bị hủy) đều dọn thư mục job.
         _remove_job_dir(job_dir)
         raise
     finally:

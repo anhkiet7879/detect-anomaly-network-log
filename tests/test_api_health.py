@@ -1,4 +1,10 @@
 import pytest
+
+# Test API cần requirements-api.txt; máy chưa cài thì bỏ qua thay vì vỡ lúc collect.
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+pytest.importorskip("psycopg")
+
 from fastapi.testclient import TestClient
 
 from src.service.main import create_app

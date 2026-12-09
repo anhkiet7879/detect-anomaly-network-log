@@ -104,13 +104,19 @@ Trả đủ 16 trường K3 + 4 cột feedback, cộng thêm:
 - **Không có xác thực** (chạy local `127.0.0.1:8000`). Ghi rõ là giới hạn, không dùng ngoài lab.
 - Giờ luôn là UTC; API không tự đổi múi giờ.
 
-## 7. Phụ thuộc và câu hỏi mở cho nhóm
+## 7. Phụ thuộc và quyết định của nhóm (Kiệt chốt khi review PR #94, 09/12/2026)
 
-1. **Mô hình đã fit cho bước 5:** detector cần trạng thái Train (Drain3 state, mean/std, mô hình IF). Kế hoạch đóng băng 25/12 (K17). Trước đó `/ingest` chỉ chạy được bước 1–4 + Rule. → Kiệt: định dạng lưu mô hình (joblib?) và thư mục nào?
-2. **Ai ghi `alerts` vào Postgres?** Hiện `main` chưa có code INSERT; Phước có script seed trong PR #90/#91. Đề xuất: viết một module ghi chung `src/storage/pg_alerts.py` để cả `/ingest` và runner dùng.
-3. **File mới trùng thời gian với dữ liệu đã nạp** (BGL lịch sử): `log_windows` upsert ghi đè, Loki có thể từ chối "entry too far behind" (bẫy D). Đề xuất: từ chối job nếu khoảng thời gian file chồng lên dữ liệu đã có, trừ khi có cờ `replace=true` (để sau).
-4. **Thư viện Postgres:** đề xuất `psycopg[binary]` 3 + SQL thuần (ít phụ thuộc), không dùng ORM.
-5. **Docker (P9):** thêm service `api` vào `docker-compose.yml` ở mốc 23/12; trước đó chạy `uvicorn` trên máy.
+1. **Mô hình đã fit cho bước 5:** lưu trong `models/bgl/` (file nặng không đưa lên Git, chỉ giữ metadata/manifest nhỏ).
+   - Drain3 state: snapshot chuẩn của Drain3 (JSON/bytes), không pickle chéo phiên bản.
+   - Baseline Z-Score (mean/std): JSON.
+   - Isolation Forest (+ scaler nếu có): `*.joblib` kèm `manifest.json` ghi `feature_names`, `window_sec`, `train_range`, `threshold`, `contamination`, phiên bản scikit-learn.
+   - Trước mốc đóng băng 25/12, H10 bước 2 chạy bước 1–4 + `Rule_FATAL`.
+2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING`, `evidence` dạng JSONB. Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
+3. **File mới trùng thời gian với dữ liệu đã nạp:** từ chối job, trả `409` kèm khoảng `[min_ts, max_ts]` bị trùng. Cờ `replace=true` để sau.
+4. **Thư viện Postgres:** `psycopg[binary]` 3 + SQL thuần, không ORM.
+5. **Docker (P9):** chạy `uvicorn` trên máy; thêm service `api` vào `docker-compose.yml` ở mốc 23/12.
+
+**Kiểm thử:** các file `tests/test_api_*.py` và `tests/test_alert_query_builder.py` dùng `pytest.importorskip`, nên máy chưa cài `requirements-api.txt` vẫn chạy được bộ test chung (các test API được báo `skipped`).
 
 ## 8. Cấu trúc thư mục dự kiến
 

@@ -1,5 +1,9 @@
 import pytest
 
+# repository.py import fastapi/psycopg; máy chưa cài requirements-api.txt thì bỏ qua.
+pytest.importorskip("fastapi")
+pytest.importorskip("psycopg")
+
 from src.service.repository import AlertFilters, build_alert_list_query
 
 
