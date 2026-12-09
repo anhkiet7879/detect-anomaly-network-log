@@ -73,3 +73,29 @@ def test_severity_sort_is_whitelisted():
 def test_unknown_sort_is_rejected():
     with pytest.raises(ValueError, match="sort|Sort|sắp xếp|sort"):
         build_alert_list_query(AlertFilters(sort="ts_epoch;DROP"))
+
+
+from src.service.repository import build_alert_detail_query, build_feedback_update  # noqa: E402
+
+
+def test_detail_query_selects_evidence_with_param():
+    sql, params = build_alert_detail_query("alert-1")
+
+    assert "evidence" in sql and "operator_note" in sql
+    assert "WHERE alert_id = %(alert_id)s" in sql
+    assert params == {"alert_id": "alert-1"}
+
+
+def test_feedback_update_only_sets_sent_columns_and_reviewed_at():
+    sql, params = build_feedback_update("alert-1", {"operator_label": "FALSE_POSITIVE"})
+
+    assert "SET operator_label = %(operator_label)s, reviewed_at = CURRENT_TIMESTAMP" in sql
+    assert "status =" not in sql
+    assert "RETURNING" in sql
+    assert params == {"alert_id": "alert-1", "operator_label": "FALSE_POSITIVE"}
+
+
+@pytest.mark.parametrize("changes", [{}, {"score": 1.0}, {"evidence": {}}])
+def test_feedback_update_rejects_empty_or_unknown_columns(changes):
+    with pytest.raises(ValueError):
+        build_feedback_update("alert-1", changes)
