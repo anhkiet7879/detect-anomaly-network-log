@@ -14,6 +14,7 @@ Chức năng chính:
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from dataclasses import dataclass
@@ -29,6 +30,9 @@ except ImportError:  # pragma: no cover
     yaml = None  # type: ignore[assignment]
 
 from src.alert.severity import SeverityDecision, SeverityLevel, SeverityMapper
+
+FORBIDDEN_FEATURE_PREFIXES = ("gt_",)
+FORBIDDEN_FEATURE_NAMES = frozenset({"y", "is_anomaly", "gt_is_alert", "gt_alert_type", "total_alerts_gt"})
 
 # Danh sách 16 trường bắt buộc khớp 100% docs/alert_schema.md (K3)
 ALERT_SCHEMA_FIELDS: Tuple[str, ...] = (
@@ -115,10 +119,9 @@ def _to_native(value: Any) -> Any:
     """Chuyển kiểu numpy/pandas sang kiểu Python thuần để serialize JSON an toàn."""
     if isinstance(value, (np.integer,)):
         return int(value)
-    if isinstance(value, (np.floating,)):
-        if np.isnan(value) or np.isinf(value):
-            return 0.0
-        return float(value)
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        return number if math.isfinite(number) else 0.0
     if isinstance(value, (np.bool_,)):
         return bool(value)
     if isinstance(value, dict):
@@ -126,6 +129,16 @@ def _to_native(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_to_native(v) for v in value]
     return value
+
+
+def normalize_evidence_features(features: Mapping[str, Any]) -> Dict[str, Any]:
+    """Chuẩn hóa giá trị JSON và loại nhãn ground truth khỏi snapshot đặc trưng."""
+    snapshot: Dict[str, Any] = {}
+    for key, value in features.items():
+        name = str(key)
+        if name not in FORBIDDEN_FEATURE_NAMES and not name.startswith(FORBIDDEN_FEATURE_PREFIXES):
+            snapshot[name] = _to_native(value)
+    return snapshot
 
 
 @dataclass
@@ -444,6 +457,7 @@ class AlertFactory:
     ) -> AlertRecord:
         """
         Tạo một bản ghi AlertRecord chuẩn 16 trường từ kết quả phát hiện của 1 cửa sổ.
+        Giữ tham số total_alerts_gt để tương thích lời gọi cũ. Nhãn chỉ dùng khi đánh giá offline.
         """
         ts_int = int(ts_epoch)
         ts_utc = epoch_to_iso_utc(ts_int)
@@ -452,7 +466,7 @@ class AlertFactory:
         atype_clean = str(alert_type).strip().upper()
         score_f = float(score)
         threshold_f = float(threshold)
-        feat_snapshot = _to_native(dict(features or {}))
+        feat_snapshot = normalize_evidence_features(features or {})
 
         # 1. Tính Severity theo quy tắc K6
         if severity_override is not None:
@@ -487,9 +501,6 @@ class AlertFactory:
             "duration_sec": self.window_duration_sec,
             "total_logs": int(feat_snapshot.get("f_n_logs", 0)),
         }
-        if total_alerts_gt is not None:
-            window_block["total_alerts_gt"] = int(total_alerts_gt)
-
         detail_block: Dict[str, Any] = {
             "method": det_clean.lower(),
             "score": score_f,
@@ -575,10 +586,6 @@ class AlertFactory:
             ts_val = int(row[timestamp_col])
             feat_snapshot = self.extract_feature_snapshot(row.to_dict())
 
-            gt_alerts = None
-            if "gt_alert_lines" in windows_df.columns and pd.notna(row["gt_alert_lines"]):
-                gt_alerts = int(row["gt_alert_lines"])
-
             # Ghi nhận bối cảnh cửa sổ liền kề (prev/next window alert) theo K3 mục 5
             ctx: Dict[str, Any] = {
                 "prev_window_alert": bool(pos > 0 and int(y_arr[pos - 1]) == 1),
@@ -601,7 +608,6 @@ class AlertFactory:
                 features=feat_snapshot,
                 detector_detail=det_detail,
                 context=ctx,
-                total_alerts_gt=gt_alerts,
             )
             alerts.append(record)
 
