@@ -9,16 +9,27 @@ import pandas as pd
 
 LINE_COLUMNS = [
     "line_no",
+    "source",
     "ts_epoch",
+    "ts_utc",
     "node",
     "component",
+    "log_type",
     "severity_raw",
+    "severity_norm",
     "message",
     "gt_alert_type",
     "gt_is_alert",
 ]
-
 DEFAULT_START_TS = 1117838400
+SEVERITY_MAP = {
+    "FATAL": 2,
+    "FAILURE": 2,
+    "ERROR": 3,
+    "SEVERE": 3,
+    "WARNING": 4,
+    "INFO": 6,
+}
 
 
 def validate_log_data(lines):
@@ -51,13 +62,22 @@ def generate_synthetic_logs(n_rows=120, seed=42, start_ts=DEFAULT_START_TS):
     ]
 
     alert_flags = (rng % 17 == 0).astype("int8")
+    timestamps = start_ts + rng * 30
 
     lines = pd.DataFrame({
         "line_no": rng,
-        "ts_epoch": start_ts + rng * 30,
+        "source": "synthetic",
+        "ts_epoch": timestamps,
+        "ts_utc": pd.to_datetime(
+            timestamps, unit="s", utc=True
+        ).dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "node": [f"node-{i % 4 + 1}" for i in range(n_rows)],
         "component": [components[i % len(components)] for i in range(n_rows)],
+        "log_type": "",
         "severity_raw": severity_values,
+        "severity_norm": [
+            SEVERITY_MAP[severity] for severity in severity_values
+        ],
         "message": [f"Synthetic log message {i}" for i in range(n_rows)],
         "gt_alert_type": [
             "SYNTHETIC_ALERT" if flag else "NORMAL"
@@ -114,9 +134,16 @@ def inject_timestamp_shift(lines, line_numbers, shift_seconds):
 
     result = lines.copy()
     mask = result["line_no"].isin(selected_ids)
-    result.loc[mask, "ts_epoch"] += shift_seconds
-    return result
 
+    result.loc[mask, "ts_epoch"] += shift_seconds
+
+    result.loc[mask, "ts_utc"] = pd.to_datetime(
+        result.loc[mask, "ts_epoch"],
+        unit="s",
+        utc=True,
+    ).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return result
 
 def generate_scenarios(lines):
     """Generate baseline and three independent fault scenarios."""

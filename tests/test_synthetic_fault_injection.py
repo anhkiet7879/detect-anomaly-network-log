@@ -2,7 +2,6 @@
 import pytest
 
 from scripts.generate_synthetic_faults import (
-    LINE_COLUMNS,
     generate_synthetic_logs,
     generate_scenarios,
     inject_missing_segment,
@@ -12,13 +11,28 @@ from scripts.generate_synthetic_faults import (
 from src.features.window_features import add_window_column
 
 
+EXPECTED_COLUMNS = [
+    "line_no",
+    "source",
+    "ts_epoch",
+    "ts_utc",
+    "node",
+    "component",
+    "log_type",
+    "severity_raw",
+    "severity_norm",
+    "message",
+    "gt_alert_type",
+    "gt_is_alert",
+]
+
 @pytest.fixture
 def baseline():
     return generate_synthetic_logs(n_rows=120, seed=42)
 
 
 def test_generate_synthetic_logs_has_expected_schema(baseline):
-    assert list(baseline.columns) == LINE_COLUMNS
+    assert list(baseline.columns) == EXPECTED_COLUMNS
     assert len(baseline) == 120
     assert baseline["line_no"].is_unique
 
@@ -55,8 +69,7 @@ def test_duplicate_logs_add_exact_copies(baseline):
     result = inject_duplicates(baseline, [10, 11, 12])
 
     assert len(result) == len(baseline) + 3
-    assert result.duplicated(subset=LINE_COLUMNS).sum() == 3
-
+    assert result.duplicated(subset=EXPECTED_COLUMNS).sum() == 3
 
 def test_timestamp_shift_changes_only_selected_rows(baseline):
     selected_ids = [30, 31, 32]
@@ -68,6 +81,18 @@ def test_timestamp_shift_changes_only_selected_rows(baseline):
     for line_no in selected_ids:
         assert changed.loc[line_no] - original.loc[line_no] == 600
 
+    shifted = result.set_index("line_no")
+
+    for line_no in selected_ids:
+        expected_utc = pd.to_datetime(
+            shifted.loc[line_no, "ts_epoch"],
+            unit="s",
+            utc=True,
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        assert shifted.loc[line_no, "ts_utc"] == expected_utc
+        assert shifted.loc[line_no, "ts_utc"].endswith("Z")
+
     unchanged_ids = [
         line_no for line_no in baseline["line_no"]
         if line_no not in selected_ids
@@ -78,7 +103,10 @@ def test_timestamp_shift_changes_only_selected_rows(baseline):
         original.loc[unchanged_ids],
     )
 
+    original_utc = baseline.set_index("line_no")["ts_utc"]
 
+    for line_no in unchanged_ids:
+        assert shifted.loc[line_no, "ts_utc"] == original_utc.loc[line_no]
 def test_all_scenarios_preserve_required_schema(baseline):
     scenarios = generate_scenarios(baseline)
 
@@ -90,7 +118,7 @@ def test_all_scenarios_preserve_required_schema(baseline):
     }
 
     for data in scenarios.values():
-        assert list(data.columns) == LINE_COLUMNS
+        assert list(data.columns) == EXPECTED_COLUMNS
 
 
 def test_missing_logs_changes_five_minute_window_counts(baseline):
