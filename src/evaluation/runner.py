@@ -19,6 +19,7 @@ import argparse
 import os
 import sys
 from abc import ABC, abstractmethod
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple, Type
 
 import numpy as np
@@ -41,6 +42,10 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from src.evaluation.splitter import SplitFold, TimeSeriesDataSplitter
+from src.features.window_features import load_windows
+
+BASELINE_PREDICTION_COLUMNS = ["scenario", "fold", "detector", "ts_epoch", "y_true", "y_pred", "score"]
+DEFAULT_PREDICTION_DETECTORS = frozenset({"Rule_FATAL", "Baseline_ZScore"})
 
 
 # ==============================================================================
@@ -84,10 +89,49 @@ class RuleFatalDetector(BaseDetector):
         return self
 
     def predict(self, test_df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
-        if self.fatal_col in test_df.columns:
-            scores = test_df[self.fatal_col].to_numpy(float)
-        else:
-            scores = np.zeros(len(test_df), dtype=float)
+        if self.fatal_col not in test_df.columns:
+            raise KeyError(f"Missing FATAL count column: {self.fatal_col}")
+
+        counts = test_df[self.fatal_col]
+        error = f"{self.fatal_col} must contain finite non-negative integer counts"
+        if not isinstance(counts, pd.Series):
+            raise ValueError(error)
+
+        if isinstance(counts.dtype, np.dtype) and counts.dtype.kind in ("i", "u"):
+            if (counts < 0).any():
+                raise ValueError(error)
+            # Above 2**53, only some integers are exactly representable as float64.
+            if (counts <= 2**53).all():
+                scores = counts.to_numpy(dtype=float)
+                return (scores > 0).astype(int), scores
+
+        precision_error = f"{self.fatal_col} contains a count not exactly representable as float"
+        scores = np.empty(len(counts), dtype=float)
+        for index, value in enumerate(counts):
+            if isinstance(value, (bool, np.bool_, np.timedelta64)):
+                raise ValueError(error)
+            if isinstance(value, (int, np.integer)):
+                count = int(value)
+            elif isinstance(value, (float, np.floating, Decimal)):
+                try:
+                    count, denominator = value.as_integer_ratio()
+                except (ValueError, OverflowError) as exc:
+                    raise ValueError(error) from exc
+                if denominator != 1:
+                    raise ValueError(error)
+            else:
+                raise ValueError(error)
+            if count < 0:
+                raise ValueError(error)
+
+            try:
+                score = float(count)
+            except OverflowError as exc:
+                raise ValueError(precision_error) from exc
+            if int(score) != count:
+                raise ValueError(precision_error)
+            scores[index] = score
+
         y_pred = (scores > 0).astype(int)
         return y_pred, scores
 
@@ -190,7 +234,7 @@ class EvaluationRunner:
         )
         if not os.path.exists(eps_path):
             eps_path = os.path.join(PROJECT_ROOT, "reports/bgl_episodes.csv")
-
+        
         self.episodes_df = pd.read_csv(eps_path) if os.path.exists(eps_path) else None
 
         self.splitter = TimeSeriesDataSplitter.from_yaml(config_path, episodes_df=self.episodes_df)
@@ -236,10 +280,12 @@ class EvaluationRunner:
         scenario_name: str,
         scenario_cfg: Dict,
         detectors: Optional[Dict[str, BaseDetector]] = None,
+        *,
+        baseline_predictions: Optional[List[pd.DataFrame]] = None,
+        prediction_detectors: frozenset[str] = DEFAULT_PREDICTION_DETECTORS,
     ) -> pd.DataFrame:
         """Thực thi một kịch bản chia cụ thể trên toàn bộ detectors."""
-        if detectors is None:
-            detectors = self.get_registered_detectors()
+        use_default_detectors = detectors is None
 
         results = []
         splits = list(self.splitter.split_by_scenario(df, scenario_name, scenario_cfg))
@@ -247,10 +293,32 @@ class EvaluationRunner:
         for fold in splits:
             y_test = fold.test_df[self.target_col].to_numpy(int)
 
-            for det_name, det_model in detectors.items():
+            # Khởi tạo detector mới cho mỗi fold để tránh giữ trạng thái cũ.
+            fold_detectors = (
+                self.get_registered_detectors()
+                if use_default_detectors
+                else detectors
+            )
+
+            for det_name, det_model in fold_detectors.items():
                 # RESET STATE HOÀN TOÀN: fit trên train_df đã được clean
                 det_model.fit(fold.train_df)
                 y_pred, scores = det_model.predict(fold.test_df)
+
+                if baseline_predictions is not None and det_name in prediction_detectors:
+                    baseline_predictions.append(
+                        pd.DataFrame(
+                            {
+                                "scenario": scenario_name,
+                                "fold": fold.fold_idx,
+                                "detector": det_name,
+                                "ts_epoch": fold.test_df[self.splitter.timestamp_col].to_numpy(),
+                                "y_true": y_test,
+                                "y_pred": y_pred,
+                                "score": scores,
+                            }
+                        )
+                    )
 
                 m = self._calc_metrics(y_test, y_pred)
                 record = {
@@ -273,72 +341,70 @@ class EvaluationRunner:
         """
         if df is None:
             features_path = os.path.join(
-                PROJECT_ROOT, self.cfg.get("data", {}).get("features_path", "data/features/bgl_mvp_windows.csv")
+                PROJECT_ROOT, self.cfg.get("data", {}).get("features_path", "data/features/bgl_windows_A.parquet")
             )
             if not os.path.exists(features_path):
                 raise FileNotFoundError(f"Không tìm thấy file đặc trưng tại {features_path}")
-            df = pd.read_csv(features_path)
+            df = load_windows(features_path)
 
         all_fold_results = []
+        output_cfg = self.cfg.get("output", {})
+        baseline_predictions = [] if output_cfg.get("save_predictions", False) else None
+        prediction_detectors = DEFAULT_PREDICTION_DETECTORS
+        if baseline_predictions is not None and "prediction_detectors" in output_cfg:
+            configured_detectors = output_cfg["prediction_detectors"]
+            if not isinstance(configured_detectors, list) or not all(
+                isinstance(name, str) and name for name in configured_detectors
+            ):
+                raise ValueError("output.prediction_detectors must be a list of detector names")
+            prediction_detectors = frozenset(configured_detectors)
         scenarios = self.cfg.get("scenarios", {})
 
         print(f"=== BẮT ĐẦU CHẠY ĐÁNH GIÁ ĐA KỊCH BẢN (TỔNG {len(scenarios)} SCENARIOS) ===")
         for sc_name, sc_cfg in scenarios.items():
             print(f"-> Đang thực thi kịch bản: {sc_name}...")
-            df_sc = self.run_scenario(df, sc_name, sc_cfg)
+            df_sc = self.run_scenario(
+                df, sc_name, sc_cfg,
+                baseline_predictions=baseline_predictions,
+                prediction_detectors=prediction_detectors,
+            )
             all_fold_results.append(df_sc)
 
         df_all = pd.concat(all_fold_results, ignore_index=True)
+        if baseline_predictions is not None and not df_all.empty:
+            unknown_detectors = prediction_detectors.difference(df_all["detector"])
+            if unknown_detectors:
+                raise ValueError(f"Unknown output.prediction_detectors: {', '.join(sorted(unknown_detectors))}")
 
-
-        # Tính tổng hợp Mean ± Std theo từng scenario và detector,
-        # đồng thời bổ sung kết quả Overall theo từng detector.
+        # Tính tổng hợp Mean ± Std cho từng detector qua các kịch bản
         summary_rows = []
         metric_cols = ["Precision", "Recall", "F1", "Accuracy", "MCC"]
 
-        def build_summary_row(group, scenario_name, detector_name):
-            row = {
-                "scenario": scenario_name,
-                "detector": detector_name,
-                "folds": len(group),
-            }
-
-            for metric in metric_cols:
-                mean_val = group[metric].mean()
-
-                # Chỉ có một fold thì không thể hiện Std bằng 0.
-                std_val = group[metric].std(ddof=0) if len(group) > 1 else float("nan")
-
-                row[f"{metric}_mean"] = mean_val
-                row[f"{metric}_std"] = std_val
-
-                std_text = f"{std_val:.4f}" if pd.notna(std_val) else "n/a"
-                row[f"{metric} (Mean±Std)"] = f"{mean_val:.4f} ± {std_text}"
-
-            return row
-
-        # Tổng hợp theo từng scenario.
-        for (scenario_name, detector_name), group in df_all.groupby(
-            ["scenario", "detector"]
-        ):
-            summary_rows.append(
-                build_summary_row(group, scenario_name, detector_name)
-            )
-
-        # Tổng hợp Overall: tất cả fold của từng detector qua mọi scenario.
-        for detector_name, group in df_all.groupby("detector"):
-            summary_rows.append(
-                build_summary_row(group, "Overall", detector_name)
-            )
+        for (sc_name, det_name), g in df_all.groupby(["scenario", "detector"]):
+            row = {"scenario": sc_name, "detector": det_name, "folds": len(g)}
+            for m in metric_cols:
+                mean_val = g[m].mean()
+                std_val = g[m].std(ddof=0) if len(g) > 1 else 0.0
+                row[f"{m}_mean"] = mean_val
+                row[f"{m}_std"] = std_val
+                row[f"{m} (Mean±Std)"] = f"{mean_val:.4f} ± {std_val:.4f}"
+            summary_rows.append(row)
 
         df_summary = pd.DataFrame(summary_rows)
-
 
         # Lưu kết quả
         raw_csv_path = os.path.join(self.reports_dir, "evaluation_folds_raw.csv")
         summary_csv_path = os.path.join(self.reports_dir, "evaluation_mean_std_summary.csv")
         df_all.to_csv(raw_csv_path, index=False)
         df_summary.to_csv(summary_csv_path, index=False)
+
+        if baseline_predictions is not None:
+            predictions = (
+                pd.concat(baseline_predictions, ignore_index=True)
+                if baseline_predictions
+                else pd.DataFrame(columns=BASELINE_PREDICTION_COLUMNS)
+            )
+            predictions.to_csv(os.path.join(self.reports_dir, "baseline_predictions.csv"), index=False)
 
         print(f" Đã lưu kết quả chi tiết từng fold tại: {raw_csv_path}")
         print(f" Đã lưu kết quả tổng hợp Mean ± Std tại: {summary_csv_path}")

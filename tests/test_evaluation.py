@@ -146,3 +146,33 @@ def test_summarize_folds_includes_overall(tmp_path):
         (2 / 3 + 0.5 + 0.75) / 3
     )
     assert pd.notna(overall.iloc[0]["F1_std"])
+# =========================================================
+# TEST: PHAT HIEN FOLD RONG
+# =========================================================
+
+def test_summarize_folds_rejects_empty_fold(tmp_path):
+    csv_path = tmp_path / "empty_fold.csv"
+
+    df = pd.DataFrame([
+        {
+            "scenario": "cv",
+            "fold": 2,
+            "detector": "Rule_FATAL",
+            "TP": 0,
+            "FP": 0,
+            "FN": 0,
+            "TN": 0,
+        }
+    ])
+
+    df.to_csv(csv_path, index=False)
+
+    with pytest.raises(ValueError) as exc_info:
+        summarize_folds(csv_path)
+
+    error_message = str(exc_info.value)
+
+    assert "scenario=cv" in error_message
+    assert "fold=2" in error_message
+    assert "detector=Rule_FATAL" in error_message
+    assert "Fold rong" in error_message
