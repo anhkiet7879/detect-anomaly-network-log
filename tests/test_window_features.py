@@ -58,3 +58,22 @@ def test_save_load_roundtrip(lines, tmp_path, ext):
     assert list(back.gt_alert_types) == ["KERNDTLB", "", ""]    # chuỗi rỗng KHÔNG thành NaN
     if ext == "parquet":
         assert back.equals(w)
+
+
+def test_empty_logs_returns_empty_windows():
+    empty_df = pd.DataFrame(columns=["ts_epoch", "node", "component", "severity_raw", "gt_alert_type", "gt_is_alert"])
+    w_empty = build_set_a(empty_df)
+    assert len(w_empty) == 0
+
+
+def test_invalid_timestamp_raises():
+    bad_ts_df = pd.DataFrame({
+        "ts_epoch": ["not_an_epoch"],
+        "node": ["n1"],
+        "component": ["KERNEL"],
+        "severity_raw": ["INFO"],
+        "gt_alert_type": ["NORMAL"],
+        "gt_is_alert": [0],
+    })
+    with pytest.raises((ValueError, TypeError)):
+        build_set_a(bad_ts_df)
