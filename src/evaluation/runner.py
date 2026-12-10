@@ -92,48 +92,138 @@ class RuleFatalDetector(BaseDetector):
         if self.fatal_col not in test_df.columns:
             raise KeyError(f"Missing FATAL count column: {self.fatal_col}")
 
-        counts = test_df[self.fatal_col]
-        error = f"{self.fatal_col} must contain finite non-negative integer counts"
-        if not isinstance(counts, pd.Series):
+        scores = _count_scores(test_df[self.fatal_col], self.fatal_col)
+        return (scores > 0).astype(int), scores
+
+
+def _count_scores(counts: pd.Series | pd.DataFrame, feature_col: str) -> np.ndarray:
+    """Validate line counts before converting them to float64 scores."""
+    error = f"{feature_col} must contain finite non-negative integer counts"
+    if not isinstance(counts, pd.Series):
+        raise ValueError(error)
+
+    if isinstance(counts.dtype, np.dtype) and counts.dtype.kind in ("i", "u"):
+        if (counts < 0).any():
+            raise ValueError(error)
+        # Above 2**53, only some integers are exactly representable as float64.
+        if (counts <= 2**53).all():
+            return counts.to_numpy(dtype=float)
+
+    precision_error = f"{feature_col} contains a count not exactly representable as float"
+    scores = np.empty(len(counts), dtype=float)
+    for index, value in enumerate(counts):
+        if isinstance(value, (bool, np.bool_, np.timedelta64)):
+            raise ValueError(error)
+        if isinstance(value, (int, np.integer)):
+            count = int(value)
+        elif isinstance(value, (float, np.floating, Decimal)):
+            try:
+                count, denominator = value.as_integer_ratio()
+            except (ValueError, OverflowError) as exc:
+                raise ValueError(error) from exc
+            if denominator != 1:
+                raise ValueError(error)
+        else:
+            raise ValueError(error)
+        if count < 0:
             raise ValueError(error)
 
-        if isinstance(counts.dtype, np.dtype) and counts.dtype.kind in ("i", "u"):
-            if (counts < 0).any():
-                raise ValueError(error)
-            # Above 2**53, only some integers are exactly representable as float64.
-            if (counts <= 2**53).all():
-                scores = counts.to_numpy(dtype=float)
-                return (scores > 0).astype(int), scores
+        try:
+            score = float(count)
+        except OverflowError as exc:
+            raise ValueError(precision_error) from exc
+        if int(score) != count:
+            raise ValueError(precision_error)
+        scores[index] = score
 
-        precision_error = f"{self.fatal_col} contains a count not exactly representable as float"
-        scores = np.empty(len(counts), dtype=float)
-        for index, value in enumerate(counts):
-            if isinstance(value, (bool, np.bool_, np.timedelta64)):
-                raise ValueError(error)
-            if isinstance(value, (int, np.integer)):
-                count = int(value)
-            elif isinstance(value, (float, np.floating, Decimal)):
-                try:
-                    count, denominator = value.as_integer_ratio()
-                except (ValueError, OverflowError) as exc:
-                    raise ValueError(error) from exc
-                if denominator != 1:
-                    raise ValueError(error)
-            else:
-                raise ValueError(error)
-            if count < 0:
-                raise ValueError(error)
+    return scores
 
-            try:
-                score = float(count)
-            except OverflowError as exc:
-                raise ValueError(precision_error) from exc
-            if int(score) != count:
-                raise ValueError(precision_error)
-            scores[index] = score
 
-        y_pred = (scores > 0).astype(int)
-        return y_pred, scores
+class _DetectionConfigLoader(yaml.SafeLoader):
+    """Reject repeated string keys before YAML merges are applied."""
+
+    def compose_mapping_node(self, anchor):
+        node = super().compose_mapping_node(anchor)
+        keys = set()
+        for key, _ in node.value:
+            if key.tag != "tag:yaml.org,2002:str":
+                continue
+            if key.value in keys:
+                raise yaml.composer.ComposerError(
+                    "while reading detection config",
+                    node.start_mark,
+                    f"duplicate key {key.value!r}",
+                    key.start_mark,
+                )
+            keys.add(key.value)
+        return node
+
+
+class TemplateCountRuleDetector(BaseDetector):
+    """Use one fold-local template count as both feature and anomaly score."""
+
+    feature_col: str
+    alert_type: str
+    threshold_key: str
+
+    def __init__(self, threshold: int):
+        error = f"{self.threshold_key} must be a positive integer exactly representable as float64"
+        if (
+            isinstance(threshold, (bool, np.bool_, np.timedelta64))
+            or not isinstance(threshold, (int, np.integer))
+            or threshold < 1
+        ):
+            raise ValueError(error)
+
+        threshold_count = int(threshold)
+        try:
+            self.threshold = float(threshold_count)
+        except OverflowError as exc:
+            raise ValueError(error) from exc
+        if int(self.threshold) != threshold_count:
+            raise ValueError(error)
+
+    @classmethod
+    def from_yaml(cls, config_path=os.path.join(PROJECT_ROOT, "config", "detection.yaml")):
+        with open(config_path, encoding="utf-8") as config_file:
+            config = yaml.load(config_file, Loader=_DetectionConfigLoader)
+        if not isinstance(config, dict) or not isinstance(config.get("rule"), dict):
+            raise ValueError(f"{config_path}: expected a 'rule' mapping")
+        rule_config = config["rule"]
+        if cls.threshold_key not in rule_config:
+            raise ValueError(f"{config_path}: missing rule.{cls.threshold_key}")
+        return cls(threshold=rule_config[cls.threshold_key])
+
+    def fit(self, train_df: pd.DataFrame) -> "TemplateCountRuleDetector":
+        return self
+
+    def predict(self, test_df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        if self.feature_col not in test_df.columns:
+            raise KeyError(f"Missing template count column: {self.feature_col}")
+        scores = _count_scores(test_df[self.feature_col], self.feature_col)
+        return (scores >= self.threshold).astype(int), scores
+
+
+class RuleNewTemplateDetector(TemplateCountRuleDetector):
+    """Flag windows containing new template lines."""
+
+    feature_col = "f_n_new_tpl_lines"
+    alert_type = "NEW_TEMPLATE"
+    threshold_key = "new_template_min_lines"
+
+    def __init__(self, threshold: int = 1):
+        super().__init__(threshold)
+
+
+class RuleRareTemplateDetector(TemplateCountRuleDetector):
+    """Flag windows containing a burst of templates that were rare in Train."""
+
+    feature_col = "f_n_rare_tpl_lines"
+    alert_type = "RARE_TEMPLATE_BURST"
+    threshold_key = "rare_template_burst_min"
+
+    def __init__(self, threshold: int = 10):
+        super().__init__(threshold)
 
 
 class ZScoreBaselineDetector(BaseDetector):
