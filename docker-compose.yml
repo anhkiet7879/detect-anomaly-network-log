@@ -44,6 +44,8 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./config/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/vnpt.yaml:ro
+      - ./config/grafana/provisioning/dashboards/p8.yaml:/etc/grafana/provisioning/dashboards/p8.yaml:ro
+      - ./config/grafana/dashboards/p8-log-exploration.json:/var/lib/grafana/p8-dashboards/p8-log-exploration.json:ro
     depends_on:
       postgres:
         condition: service_healthy
