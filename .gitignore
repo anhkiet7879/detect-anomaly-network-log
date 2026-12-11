@@ -59,6 +59,8 @@ htmlcov/
 daily/
 
 .env
+
+data/synthetic/
 # AI local sync & rules (khong push len Git)
 .ai-sync/
 .codex/
