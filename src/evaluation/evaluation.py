@@ -293,6 +293,95 @@ def summarize_folds(input_path):
 # 5. DANH GIA FILE PREDICTIONS CU
 # ============================================================
 
+
+def evaluate_baseline_predictions_csv(input_path, output_path=None):
+    """
+    Đánh giá baseline_predictions.csv theo từng nhóm:
+    scenario, fold, detector.
+
+    Input columns:
+    scenario, fold, detector, ts_epoch, y_true, y_pred, score
+    """
+
+    df = pd.read_csv(input_path)
+
+    required_columns = {
+        "scenario",
+        "fold",
+        "detector",
+        "ts_epoch",
+        "y_true",
+        "y_pred",
+        "score",
+    }
+
+    missing_columns = required_columns - set(df.columns)
+    if missing_columns:
+        raise ValueError(
+            f"CSV thiếu các cột bắt buộc: {sorted(missing_columns)}"
+        )
+
+    if df.empty:
+        raise ValueError("CSV không có dữ liệu")
+
+    if df[list(required_columns)].isna().any().any():
+        raise ValueError("CSV có dữ liệu bị thiếu")
+
+    for column in ["scenario", "detector", "fold"]:
+        if not df[column].astype(str).str.strip().ne("").all():
+            raise ValueError(f"Cột {column} không được để trống")
+
+    for column in ["ts_epoch", "score"]:
+        if pd.api.types.is_bool_dtype(df[column]) or df[column].map(
+            lambda value: isinstance(value, bool)
+        ).any():
+            raise ValueError(
+                f"Cột {column} phải chứa dữ liệu số hợp lệ"
+            )
+
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+        if df[column].isna().any() or not df[column].apply(math.isfinite).all():
+            raise ValueError(
+                f"Cột {column} phải chứa dữ liệu số hữu hạn hợp lệ"
+            )
+
+    if (df["ts_epoch"] % 1 != 0).any():
+        raise ValueError("Cột ts_epoch phải là số nguyên")
+
+    for column in ["y_true", "y_pred"]:
+        if pd.api.types.is_bool_dtype(df[column]) or df[column].map(
+            lambda value: isinstance(value, bool)
+        ).any():
+            raise ValueError(f"Cột {column} chỉ được chứa 0 hoặc 1")
+
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+        if df[column].isna().any() or not df[column].isin([0, 1]).all():
+            raise ValueError(f"Cột {column} chỉ được chứa 0 hoặc 1")
+
+    results = []
+    grouped = df.groupby(["scenario", "fold", "detector"], sort=False)
+
+    for (scenario, fold, detector), group in grouped:
+        metrics = calculate_metrics(
+            group["y_true"].astype(int).tolist(),
+            group["y_pred"].astype(int).tolist(),
+        )
+        result = {
+            "scenario": scenario,
+            "fold": fold,
+            "detector": detector,
+            "n_samples": len(group),
+        }
+        result.update(metrics)
+        results.append(result)
+
+    result_df = pd.DataFrame(results)
+    if output_path is not None:
+        save_results(result_df, output_path)
+
+    return result_df
+
+
 def evaluate_predictions_csv(input_path):
     """
     Duy tri chuc nang cu:
@@ -355,6 +444,14 @@ def save_results(results, output_path):
                 index=False,
                 encoding="utf-8-sig"
             )
+
+    elif isinstance(results, dict) and output_path.suffix.lower() != ".json":
+
+        pd.DataFrame([results]).to_csv(
+            output_path,
+            index=False,
+            encoding="utf-8-sig"
+        )
 
     else:
 
@@ -420,6 +517,24 @@ def main():
         "TN"
     }
 
+    baseline_prediction_columns = {
+        "scenario",
+        "fold",
+        "detector",
+        "ts_epoch",
+        "y_true",
+        "y_pred",
+        "score",
+    }
+
+    baseline_meta_columns = {
+        "scenario",
+        "fold",
+        "detector",
+        "ts_epoch",
+        "score",
+    }
+
     prediction_columns = {"y_true", "y_pred"}
 
     if fold_columns.issubset(columns):
@@ -448,6 +563,31 @@ def main():
 
         save_results(results, args.output)
 
+    elif baseline_prediction_columns.issubset(columns) or (
+        prediction_columns.issubset(columns) and bool(columns & baseline_meta_columns)
+    ):
+
+        print("\n===== HKDN BASELINE PREDICTIONS EVALUATION =====")
+
+        results = evaluate_baseline_predictions_csv(input_path)
+
+        display_columns = [
+            "scenario",
+            "fold",
+            "detector",
+            "n_samples",
+            "F1",
+            "Precision",
+            "Recall",
+            "MCC",
+        ]
+
+        print(
+            results[display_columns].to_string(index=False)
+        )
+
+        save_results(results, args.output)
+
     elif prediction_columns.issubset(columns):
 
         print("\n===== HKDN SINGLE DATASET EVALUATION =====")
@@ -468,7 +608,8 @@ def main():
 
         raise ValueError(
             "Dinh dang CSV khong hop le. "
-            "Can cac cot TP, FP, FN, TN, scenario, fold, detector "
+            "Can cac cot TP, FP, FN, TN, scenario, fold, detector; "
+            "hoac scenario, fold, detector, ts_epoch, y_true, y_pred, score; "
             "hoac y_true, y_pred."
         )
 
