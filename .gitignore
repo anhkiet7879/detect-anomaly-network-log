@@ -46,6 +46,7 @@ data/processed/*.csv
 !data/processed/bgl_episodes.csv
 data/features/*.csv
 /reports/evaluation/baseline_predictions.csv
+data/incoming/
 
 # Temporary logs & cache
 *.log
@@ -60,3 +61,10 @@ daily/
 .env
 
 data/synthetic/
+# AI local sync & rules (khong push len Git)
+.ai-sync/
+.codex/
+scripts/freeze_and_test.py
+GEMINI.md
+AGENTS.md
+.antigravity/

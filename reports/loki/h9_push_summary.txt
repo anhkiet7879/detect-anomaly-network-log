@@ -1,0 +1,9 @@
+===== H9 Loki Push Summary =====
+Input: C:\Users\Asus\Downloads\N3.10\data\processed\bgl_parsed.csv
+Rows read: 50,000
+Rows pushed: 50,000
+Batches: 10
+Elapsed seconds: 3.866
+Rate rows/sec: 12932.6
+ts_epoch min: 1119725231
+ts_epoch max: 1119803533

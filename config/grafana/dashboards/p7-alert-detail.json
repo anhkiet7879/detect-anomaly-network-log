@@ -1,0 +1,310 @@
+{
+  "uid": "p7-alert-detail",
+  "title": "P7 - Chi tiết cảnh báo",
+  "schemaVersion": 40,
+  "version": 1,
+  "timezone": "utc",
+  "time": {
+    "from": "2026-11-30T00:00:00.000Z",
+    "to": "2026-12-01T00:00:00.000Z"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "alert_id",
+        "label": "Alert ID",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "multi": false
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Cửa sổ cảnh báo",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "vnpt-postgres"
+        },
+        "enable": true,
+        "hide": false,
+        "iconColor": "rgba(255, 153, 0, 1)",
+        "target": {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH selected AS (\n    SELECT a.*, CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS window_seconds\n    FROM public.alerts AS a\n    WHERE a.alert_id = ${alert_id:sqlstring}\n)\nSELECT to_timestamp(ts_epoch) AS time,\n       to_timestamp(ts_epoch + window_seconds) AS timeend,\n       title AS text, concat_ws(',', source, severity, alert_type) AS tags\nFROM selected\nWHERE ts_epoch <= $__unixEpochTo()\n  AND ts_epoch + window_seconds > $__unixEpochFrom();"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Thông tin cảnh báo",
+      "description": "Enter an alert ID or open an alert from P6.",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH selected AS (\n    SELECT a.*, CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS window_seconds\n    FROM public.alerts AS a\n    WHERE a.alert_id = ${alert_id:sqlstring}\n)\nSELECT alert_id, title, description, to_timestamp(ts_epoch) AS \"time\",\n       source, detector, alert_type, severity, score, threshold, status,\n       COALESCE(NULLIF(playbook_id, ''), 'Chưa gán Playbook') AS playbook_id,\n       evidence #>> '{context,synthetic_fixture}' AS synthetic_fixture,\n       '/explore?schemaVersion=1&orgId=1&panes=' || regexp_replace(encode(convert_to(json_build_object('alert', json_build_object(\n        'datasource', 'vnpt-loki',\n        'queries', json_build_array(json_build_object(\n            'refId', 'A',\n            'datasource', json_build_object('type', 'loki', 'uid', 'vnpt-loki'),\n            'expr', '{source=' || to_json(source)::text || '}',\n            'queryType', 'range',\n            'editorMode', 'code'\n        )),\n        'range', json_build_object(\n            'from', (ts_epoch * 1000)::text,\n            'to', ((ts_epoch + window_seconds) * 1000)::text\n        )\n    ))::text, 'UTF8'), 'hex'), '([0-9a-f]{2})', '%\\1', 'g') AS loki_url\nFROM selected;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 95
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "loki_url"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alert_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Mở log trong Loki Explore",
+                    "url": "${__data.fields[\"loki_url\"]:raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "title"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "description"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alert_type"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "playbook_id"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "title": "Cửa sổ cảnh báo",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "WITH selected AS (\n    SELECT a.*, CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS window_seconds\n    FROM public.alerts AS a\n    WHERE a.alert_id = ${alert_id:sqlstring}\n)\nSELECT to_timestamp(point) AS \"time\", score, threshold\nFROM selected\nCROSS JOIN LATERAL (VALUES (ts_epoch), (ts_epoch + window_seconds)) AS points(point)\nORDER BY point;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Evidence",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH selected AS (\n    SELECT a.*, CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS window_seconds\n    FROM public.alerts AS a\n    WHERE a.alert_id = ${alert_id:sqlstring}\n)\nSELECT block, content\nFROM selected\nCROSS JOIN LATERAL (\n    VALUES\n        (1, 'window', CASE WHEN jsonb_typeof(evidence->'window') = 'object'\n                           THEN (evidence->'window') - 'total_alerts_gt' END),\n        (2, 'features', evidence->'features'),\n        (3, 'detector_detail', CASE WHEN jsonb_typeof(evidence->'detector_detail') = 'object'\n                                    THEN (evidence->'detector_detail') - 'top_features' END),\n        (4, 'context', evidence->'context')\n) AS blocks(position, block, content)\nWHERE jsonb_typeof(content) = 'object' AND content <> '{}'::jsonb\nORDER BY position;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "content"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "json-view"
+                }
+              },
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "block"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 180
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Top features",
+      "description": "Available when the detector supplies top_features.",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH selected AS (\n    SELECT a.*, CASE\n        WHEN a.evidence #>> '{window,duration_sec}' ~ '^[1-9][0-9]{0,4}$'\n        THEN CASE WHEN (a.evidence #>> '{window,duration_sec}')::bigint <= 86400\n                  THEN (a.evidence #>> '{window,duration_sec}')::bigint ELSE 300 END\n        ELSE 300\n    END AS window_seconds\n    FROM public.alerts AS a\n    WHERE a.alert_id = ${alert_id:sqlstring}\n)\nSELECT feature->>'name' AS name, feature->'value' AS value,\n       feature->'train_mean' AS train_mean, feature->'train_std' AS train_std,\n       feature->'z' AS z\nFROM selected\nCROSS JOIN LATERAL jsonb_array_elements(\n    CASE WHEN jsonb_typeof(evidence #> '{detector_detail,top_features}') = 'array'\n         THEN evidence #> '{detector_detail,top_features}'\n         ELSE '[]'::jsonb\n    END\n) WITH ORDINALITY AS entries(feature, position)\nORDER BY position;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ]
+}
