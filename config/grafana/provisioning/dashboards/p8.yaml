@@ -1,0 +1,9 @@
+apiVersion: 1
+
+providers:
+  - name: p8-log-exploration
+    orgId: 1
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/p8-dashboards
