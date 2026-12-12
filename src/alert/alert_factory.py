@@ -115,6 +115,15 @@ def build_dedup_key(
     return f"{source}:{detector}:{alert_type}"
 
 
+ALERT_ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "vnpt-net.n310.alert")
+MAX_ALERT_ID_LENGTH = 64
+
+
+def build_alert_id(dedup_key: str, ts_epoch: int) -> str:
+    """Sinh alert_id tất định dạng UUIDv5 (36 ký tự) từ dedup_key và mốc thời gian bắt đầu (ts_epoch)."""
+    return str(uuid.uuid5(ALERT_ID_NAMESPACE, f"{dedup_key}:{int(ts_epoch)}"))
+
+
 def _to_native(value: Any) -> Any:
     """Chuyển kiểu numpy/pandas sang kiểu Python thuần để serialize JSON an toàn."""
     if isinstance(value, (np.integer,)):
@@ -248,6 +257,8 @@ def validate_alert(alert: AlertRecord | Mapping[str, Any]) -> Tuple[bool, List[s
     # 2. Kiểm tra kiểu và giá trị
     if not isinstance(data["alert_id"], str) or not data["alert_id"].strip():
         errors.append("'alert_id' phải là chuỗi không rỗng")
+    elif len(data["alert_id"]) > MAX_ALERT_ID_LENGTH:
+        errors.append(f"'alert_id' không được dài quá {MAX_ALERT_ID_LENGTH} ký tự")
 
     if not isinstance(data["ts_epoch"], int) or isinstance(data["ts_epoch"], bool):
         errors.append("'ts_epoch' phải là số nguyên (int64)")
@@ -528,8 +539,17 @@ class AlertFactory:
             det_clean, src_clean, ts_utc, atype_clean, score_f, threshold_f, feat_snapshot, sev_decision
         )
 
+        if alert_id is not None and alert_id != "":
+            if not isinstance(alert_id, str) or not alert_id.strip():
+                raise ValueError("alert_id phải là chuỗi không rỗng")
+            if len(alert_id) > MAX_ALERT_ID_LENGTH:
+                raise ValueError(f"alert_id không được dài quá {MAX_ALERT_ID_LENGTH} ký tự")
+            resolved_alert_id = alert_id
+        else:
+            resolved_alert_id = build_alert_id(dedup_key, ts_int)
+
         return AlertRecord(
-            alert_id=alert_id or str(uuid.uuid4()),
+            alert_id=resolved_alert_id,
             ts_epoch=ts_int,
             ts_utc=ts_utc,
             source=src_clean,

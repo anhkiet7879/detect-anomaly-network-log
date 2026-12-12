@@ -68,3 +68,4 @@ scripts/freeze_and_test.py
 GEMINI.md
 AGENTS.md
 .antigravity/
+graphify-out/
