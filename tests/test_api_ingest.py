@@ -169,3 +169,23 @@ def test_unexpected_error_still_removes_job_dir(api, monkeypatch):
 
     assert list(settings.incoming_dir.iterdir()) == []
     assert store.has_running() is False
+
+def test_missing_file_returns_422(api):
+    client, _, settings = api
+
+    response = client.post("/ingest", data={"source": "bgl"})
+
+    assert response.status_code == 422
+    assert list(settings.incoming_dir.iterdir()) == []
+
+
+def test_missing_source_returns_422(api):
+    client, _, settings = api
+
+    response = client.post(
+        "/ingest",
+        files={"file": ("bgl_new.log", VALID_1.encode(), "text/plain")},
+    )
+
+    assert response.status_code == 422
+    assert list(settings.incoming_dir.iterdir()) == []

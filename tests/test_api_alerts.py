@@ -161,3 +161,39 @@ def test_non_finite_min_score_is_rejected(api, value):
 
     assert response.status_code == 422
     assert repository.filters is None
+
+def test_list_uses_default_filters(api):
+    client, repository = api
+
+    response = client.get("/alerts")
+
+    assert response.status_code == 200
+    filters = repository.filters
+
+    assert filters.from_epoch is None
+    assert filters.to_epoch is None
+    assert filters.source is None
+    assert filters.severity is None
+    assert filters.min_severity_score is None
+    assert filters.detector is None
+    assert filters.alert_type is None
+    assert filters.status is None
+    assert filters.min_score is None
+    assert filters.sort == "ts_desc"
+    assert filters.limit == 50
+    assert filters.offset == 0
+
+
+def test_empty_alert_list_returns_empty_items(api):
+    client, repository = api
+    repository.list_alerts = lambda filters: (0, [])
+
+    response = client.get("/alerts")
+
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["total"] == 0
+    assert body["items"] == []
+    assert body["limit"] == 50
+    assert body["offset"] == 0
