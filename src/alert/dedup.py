@@ -35,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover
     yaml = None  # type: ignore
 
-from src.alert.alert_factory import AlertRecord, epoch_to_iso_utc
+from src.alert.alert_factory import AlertRecord, build_alert_id, epoch_to_iso_utc
 from src.alert.severity import SeverityLevel, SeverityMapper, max_severity
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -332,12 +332,27 @@ class AlertDeduplicator:
             if incoming.ts_epoch not in inc.window_timestamps:
                 inc.window_timestamps.append(incoming.ts_epoch)
 
-        if incoming.alert_id != inc.record.alert_id and incoming.alert_id not in inc.merged_alert_ids:
-            inc.merged_alert_ids.append(incoming.alert_id)
-
         inc.seen_timestamps.add(incoming.ts_epoch)
+        old_first_ts = inc.first_ts_epoch
         inc.first_ts_epoch = min(inc.first_ts_epoch, incoming.ts_epoch)
         inc.last_ts_epoch = max(inc.last_ts_epoch, incoming.ts_epoch)
+
+        # Đồng bộ alert_id tất định nếu gộp out-of-order làm lùi first_ts_epoch
+        if (
+            inc.first_ts_epoch < old_first_ts
+            and inc.record.alert_id == build_alert_id(inc.record.dedup_key, old_first_ts)
+        ):
+            prev_id = inc.record.alert_id
+            new_id = build_alert_id(inc.record.dedup_key, inc.first_ts_epoch)
+            if new_id != prev_id:
+                inc.record.alert_id = new_id
+                if new_id in inc.merged_alert_ids:
+                    inc.merged_alert_ids.remove(new_id)
+                if prev_id not in inc.merged_alert_ids:
+                    inc.merged_alert_ids.append(prev_id)
+
+        if incoming.alert_id != inc.record.alert_id and incoming.alert_id not in inc.merged_alert_ids:
+            inc.merged_alert_ids.append(incoming.alert_id)
 
         # Cập nhật điểm đỉnh (peak_score) và đồng bộ sang evidence/title/description
         if incoming.score > inc.peak_score:

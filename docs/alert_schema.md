@@ -22,7 +22,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 
 | # | Tên trường | Kiểu | Bắt buộc | Mô tả |
 |---|-----------|------|----------|-------|
-| 1 | `alert_id` | string (UUID4) | ✅ | Định danh duy nhất của cảnh báo. Sinh tự động bởi Alert Factory. |
+| 1 | `alert_id` | string (UUIDv5 mặc định) | ✅ | Định danh duy nhất của cảnh báo: mặc định UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) sinh tất định từ `"{dedup_key}:{first_ts_epoch}"` bởi Alert Factory để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING`; hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test (`VARCHAR(64)`). |
 | 2 | `ts_epoch` | int64 | ✅ | Mốc **đầu** cửa sổ 5 phút gây cảnh báo (epoch giây UTC). |
 | 3 | `ts_utc` | string | ✅ | ISO 8601 UTC, VD: `"2005-06-14T16:05:00Z"`. |
 | 4 | `source` | string | ✅ | Nguồn dữ liệu: `"bgl"`, `"openssh"`, `"telecomts"`. |
@@ -36,7 +36,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 | 12 | `description` | string | ✅ | Mô tả chi tiết bao gồm bối cảnh cửa sổ. |
 | 13 | `evidence` | object (JSON) | ✅ | Bằng chứng kỹ thuật. Cấu trúc chi tiết ở mục 5. |
 | 14 | `playbook_id` | string | ⬚ | Mã Playbook áp dụng (VD: `"PB-001"`). Để trống nếu chưa gán. |
-| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window mặc định 15 phút theo config/detection.yaml) để gộp bão cảnh báo. |
+| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window mặc định 15 phút theo config/detection.yaml) để gộp bão cảnh báo và ghi đầy đủ `first_ts_epoch` / `first_ts_utc`, `last_ts_epoch` / `last_ts_utc`, `occurrence_count` vào `evidence.deduplication`. |
 | 16 | `created_at` | string | ✅ | Mốc thời gian thực tế hệ thống tạo alert (ISO 8601 UTC). |
 
 ---

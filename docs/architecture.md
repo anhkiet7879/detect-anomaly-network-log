@@ -123,7 +123,7 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 
 ### ADR-04: Alert Deduplication bằng Cơ chế Sliding Time-Window
 * **Bối cảnh:** Khi xảy ra sự cố mạng (ví dụ đứt cáp hoặc sập node mạng), hàng loạt cửa sổ liên tiếp sẽ liên tục kích hoạt cảnh báo, gây ra "bão cảnh báo" làm tê liệt đội ngũ kỹ sư NOC/SOC.
-* **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15 phút (mặc định theo `config/detection.yaml`, khớp khoảng tách episode BGL), hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `evidence.deduplication.last_ts_epoch` / `last_ts_utc` và tăng bộ đếm `occurrence_count` thay vì bắn nhiều thông báo mới.
+* **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15 phút (mặc định theo `config/detection.yaml`, khớp khoảng tách episode BGL), hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `evidence.deduplication.first_ts_epoch` / `first_ts_utc`, `last_ts_epoch` / `last_ts_utc` và tăng bộ đếm `occurrence_count` thay vì bắn nhiều thông báo mới. Định danh `alert_id` mặc định được sinh tất định dạng UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) từ `"{dedup_key}:{first_ts_epoch}"` để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING` (vẫn hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test).
 * **Hệ quả:** Giảm thiểu cảnh báo rác, giữ cho bảng điều khiển Grafana trực quan và tập trung vào các sự cố trọng yếu.
 
 ---

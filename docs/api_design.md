@@ -69,7 +69,7 @@ Trả đủ 16 trường K3 + 4 cột feedback (`status`, `operator_label`, `ope
 - `playbook`: nội dung playbook theo `playbook_id`, lấy qua bộ nạp K9 (`src/alert/playbook_loader.py`). Bỏ `file_path` khỏi phản hồi. Trả `null` nếu bộ nạp chưa có trong code (K9 #88/#89 chưa merge), playbook lỗi định dạng, hoặc không có `playbook_id` đó. Alert vẫn được trả bình thường.
 - `loki_query`: câu LogQL `{source="<source>"}` + `start` (gồm) / `end` (không gồm), dạng ISO UTC và epoch giây. Khoảng thời gian:
   - Alert một cửa sổ: `[evidence.window.ts_epoch, + evidence.window.duration_sec)`.
-  - Alert đã gộp (K7, có `evidence.deduplication`): từ `first_ts_epoch` tới `last_ts_epoch + duration_sec`.
+  - Alert đã gộp (K7, có `evidence.deduplication`): từ `first_ts_epoch` tới `last_ts_epoch + evidence.window.duration_sec`.
   - Thiếu evidence: `[ts_epoch, ts_epoch + 300)`.
   - `source` phải khớp `^[A-Za-z0-9_-]{1,40}$`, nếu không thì `loki_query = null` (tránh chèn điều kiện vào LogQL).
 
@@ -127,7 +127,7 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 2. Parse + chuẩn hóa (H1) → dòng lỗi vào file quarantine.
 3. Đẩy Loki (H9) nếu `push_to_loki`. Đẩy theo thứ tự thời gian trong từng stream và flush cuối (bẫy A, D trong `docs/loki_logql.md`).
 4. Gom cửa sổ 5 phút (H5) → upsert `log_windows` theo `UNIQUE (source, window_start_utc)`.
-5. Chạy detector đã đóng băng (Rule/Z-score/IF) → `AlertFactory` → dedup (K7) → insert `alerts` (`ON CONFLICT (alert_id) DO NOTHING`).
+5. Chạy detector đã đóng băng (Rule/Z-score/IF) → `AlertFactory` (`alert_id` UUIDv5 tất định theo `{dedup_key}:{first_ts_epoch}`) → dedup (K7) → insert `alerts` (`ON CONFLICT (alert_id) DO NOTHING`).
 6. Ghi thống kê vào job: số dòng đọc/lỗi/đẩy Loki, số cửa sổ, số alert mới, thời gian từng bước.
 
 ## 6. Quyết định & giới hạn PoC (đề xuất)
@@ -136,6 +136,7 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 - **Trạng thái job lưu trong bộ nhớ** (dict) — mất khi restart API. Nếu nhóm cần lưu bền, thêm bảng `ingest_jobs` vào `init.sql` (cần Phước đồng ý).
 - **Một job tại một thời điểm**: job mới khi có job đang chạy → `409`.
 - **Không có xác thực** (chạy local `127.0.0.1:8000`). Ghi rõ là giới hạn, không dùng ngoài lab.
+- **Dedup chạy trong phạm vi từng job batch:** sự cố kéo dài vắt qua ranh giới 2 file ingest độc lập sẽ tách thành 2 bản ghi `alert` riêng ở mức PoC (tránh nhân đôi logic K7 ở SQL và không ghi đè feedback/evidence của cảnh báo cũ; chế độ `replace=true` / gộp xuyên file để sau).
 - Giờ luôn là UTC; API không tự đổi múi giờ.
 
 ## 7. Phụ thuộc và quyết định của nhóm (Kiệt chốt khi review PR #94, 09/12/2026)
@@ -145,7 +146,7 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
    - Baseline Z-Score (mean/std): JSON.
    - Isolation Forest (+ scaler nếu có): `*.joblib` kèm `manifest.json` ghi `feature_names`, `window_sec`, `train_range`, `threshold`, `contamination`, phiên bản scikit-learn.
    - Trước mốc đóng băng 25/12, H10 bước 2 chạy bước 1–4 + `Rule_FATAL`.
-2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING`, `evidence` dạng JSONB. Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
+2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING` (dựa trên `alert_id` UUIDv5 tất định từ `{dedup_key}:{first_ts_epoch}` để không ghi đè 4 cột feedback kỹ sư khi nạp lại), `evidence` dạng JSONB. Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
 3. **File mới trùng thời gian với dữ liệu đã nạp:** từ chối job, trả `409` kèm khoảng `[min_ts, max_ts]` bị trùng. Cờ `replace=true` để sau.
 4. **Thư viện Postgres:** `psycopg[binary]` 3 + SQL thuần, không ORM.
 5. **Docker (P9):** chạy `uvicorn` trên máy; thêm service `api` vào `docker-compose.yml` ở mốc 23/12.
