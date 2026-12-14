@@ -146,7 +146,7 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
    - Baseline Z-Score (mean/std): JSON.
    - Isolation Forest (+ scaler nếu có): `*.joblib` kèm `manifest.json` ghi `feature_names`, `window_sec`, `train_range`, `threshold`, `contamination`, phiên bản scikit-learn.
    - Trước mốc đóng băng 25/12, H10 bước 2 chạy bước 1–4 + `Rule_FATAL`.
-2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING` (dựa trên `alert_id` UUIDv5 tất định từ `{dedup_key}:{first_ts_epoch}` để không ghi đè 4 cột feedback kỹ sư khi nạp lại), `evidence` dạng JSONB. Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
+2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING` (dựa trên `alert_id` UUIDv5 tất định từ `{dedup_key}:{first_ts_epoch}` để không ghi đè 4 cột feedback kỹ sư khi nạp lại), `evidence` dạng JSONB. `alert_id` chủ đích **không** chứa `detector_version` (phiên bản mô hình lưu ở `evidence.detector_detail.detector_version`) để tránh nhân đôi sự cố và mất feedback kỹ sư khi nâng cấp mô hình; nếu cần chạy lại cùng khoảng thời gian bằng mô hình hoặc ngưỡng mới ở môi trường PoC, cần xóa các bản ghi `alerts` cũ tương ứng trước khi nạp lại (có thể giữ các bản ghi đã có `reviewed_at IS NOT NULL`). Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
 3. **File mới trùng thời gian với dữ liệu đã nạp:** từ chối job, trả `409` kèm khoảng `[min_ts, max_ts]` bị trùng. Cờ `replace=true` để sau.
 4. **Thư viện Postgres:** `psycopg[binary]` 3 + SQL thuần, không ORM.
 5. **Docker (P9):** chạy `uvicorn` trên máy; thêm service `api` vào `docker-compose.yml` ở mốc 23/12.

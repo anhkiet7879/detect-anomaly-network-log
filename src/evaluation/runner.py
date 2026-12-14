@@ -265,6 +265,23 @@ class IsolationForestDetector(BaseDetector):
         if self._all_empty_train:
             n_rows = len(test_df)
             return np.zeros(n_rows, dtype=int), np.zeros(n_rows, dtype=float)
+
+        missing_cols = [col for col in self.features if col not in test_df.columns]
+        if missing_cols:
+            raise KeyError(f"Thiếu cột đặc trưng cho IsolationForestDetector: {missing_cols}")
+
+        if self.ignore_empty_windows and "f_n_logs" in test_df.columns:
+            f_n_logs = test_df["f_n_logs"].to_numpy(float)
+            non_empty_mask = ~(f_n_logs <= 0)
+            y_pred = np.zeros(len(test_df), dtype=int)
+            raw_scores = np.zeros(len(test_df), dtype=float)
+            if non_empty_mask.any():
+                X_non_empty = _safe_log1p(test_df.loc[non_empty_mask, self.features].to_numpy(float))
+                non_empty_scores = -self.model.score_samples(X_non_empty)
+                raw_scores[non_empty_mask] = non_empty_scores
+                y_pred[non_empty_mask] = (non_empty_scores >= self.threshold_).astype(int)
+            return y_pred, raw_scores
+
         X_test = _safe_log1p(test_df[self.features].to_numpy(float))
         raw_scores = -self.model.score_samples(X_test)
         y_pred = (raw_scores >= self.threshold_).astype(int)

@@ -22,7 +22,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 
 | # | Tên trường | Kiểu | Bắt buộc | Mô tả |
 |---|-----------|------|----------|-------|
-| 1 | `alert_id` | string (UUIDv5 mặc định) | ✅ | Định danh duy nhất của cảnh báo: mặc định UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) sinh tất định từ `"{dedup_key}:{first_ts_epoch}"` bởi Alert Factory để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING`; hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test (`VARCHAR(64)`). |
+| 1 | `alert_id` | string (UUIDv5 mặc định) | ✅ | Định danh duy nhất của cảnh báo: mặc định UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) sinh tất định từ `"{dedup_key}:{first_ts_epoch}"` bởi Alert Factory để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING`; hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test (`VARCHAR(64)`). `alert_id` không gồm `detector_version` (phiên bản lưu tại `evidence.detector_detail.detector_version`); nếu chạy lại cùng khoảng thời gian bằng mô hình mới ở PoC thì xóa alert cũ tương ứng trước để tránh `ON CONFLICT DO NOTHING` giữ bản ghi cũ. |
 | 2 | `ts_epoch` | int64 | ✅ | Mốc **đầu** cửa sổ 5 phút gây cảnh báo (epoch giây UTC). |
 | 3 | `ts_utc` | string | ✅ | ISO 8601 UTC, VD: `"2005-06-14T16:05:00Z"`. |
 | 4 | `source` | string | ✅ | Nguồn dữ liệu: `"bgl"`, `"openssh"`, `"telecomts"`. |
