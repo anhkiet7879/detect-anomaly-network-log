@@ -58,3 +58,40 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_epoch ON alerts (ts_epoch);
 CREATE INDEX IF NOT EXISTS idx_alerts_dedup ON alerts (dedup_key);
 CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts (severity_score DESC);
+
+-- Absolute bounds in Unix seconds for P6 drilldown and P7 log queries.
+CREATE OR REPLACE FUNCTION public.alert_loki_bounds(alert_epoch BIGINT, evidence JSONB)
+RETURNS TABLE (start_epoch BIGINT, end_epoch BIGINT)
+LANGUAGE SQL IMMUTABLE PARALLEL SAFE
+AS $$
+    WITH parsed AS (
+        SELECT CASE WHEN jsonb_typeof(evidence #> '{window,ts_epoch}') = 'number'
+                    THEN (evidence #> '{window,ts_epoch}')::numeric END AS window_epoch,
+               CASE WHEN jsonb_typeof(evidence #> '{window,duration_sec}') = 'number'
+                    THEN (evidence #> '{window,duration_sec}')::numeric END AS window_seconds,
+               CASE WHEN jsonb_typeof(evidence #> '{deduplication,first_ts_epoch}') = 'number'
+                    THEN (evidence #> '{deduplication,first_ts_epoch}')::numeric END AS first_epoch,
+               CASE WHEN jsonb_typeof(evidence #> '{deduplication,last_ts_epoch}') = 'number'
+                    THEN (evidence #> '{deduplication,last_ts_epoch}')::numeric END AS last_epoch
+    ), window_bounds AS (
+        SELECT first_epoch, last_epoch, min_epoch, max_epoch,
+               CASE WHEN window_epoch = trunc(window_epoch) AND window_epoch BETWEEN min_epoch AND max_epoch - 1
+                    THEN window_epoch::bigint
+                    WHEN alert_epoch BETWEEN min_epoch AND max_epoch - 1 THEN alert_epoch END AS window_start,
+               CASE WHEN window_seconds = trunc(window_seconds) AND window_seconds BETWEEN 1 AND max_epoch - min_epoch
+                    THEN window_seconds::bigint ELSE 300 END AS duration_sec
+        FROM parsed
+        CROSS JOIN (VALUES (-62135596800::bigint, 253402300799::bigint)) AS utc(min_epoch, max_epoch)
+    ), bounds AS (
+        -- Match H11's union with the representative window and keep the end in UTC years 0001–9999.
+        SELECT *, first_epoch >= min_epoch AND first_epoch = trunc(first_epoch)
+                  AND last_epoch >= first_epoch AND last_epoch = trunc(last_epoch)
+                  AND greatest(window_start, last_epoch) <= max_epoch - duration_sec AS valid_dedup
+        FROM window_bounds
+    )
+    SELECT CASE WHEN valid_dedup THEN least(window_start, first_epoch::bigint) ELSE window_start END,
+           CASE WHEN valid_dedup THEN greatest(window_start, last_epoch::bigint) + duration_sec
+                ELSE window_start + CASE WHEN duration_sec <= max_epoch - window_start THEN duration_sec
+                                         ELSE least(300, max_epoch - window_start) END END
+    FROM bounds;
+$$;
