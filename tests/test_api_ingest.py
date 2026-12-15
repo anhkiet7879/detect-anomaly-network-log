@@ -170,17 +170,20 @@ def test_unexpected_error_still_removes_job_dir(api, monkeypatch):
     assert list(settings.incoming_dir.iterdir()) == []
     assert store.has_running() is False
 
+
 def test_missing_file_returns_422(api):
-    client, _, settings = api
+    client, store, settings = api
 
     response = client.post("/ingest", data={"source": "bgl"})
 
     assert response.status_code == 422
+    assert "file" in response.json()["detail"][0]["loc"]
     assert list(settings.incoming_dir.iterdir()) == []
+    assert store.has_running() is False
 
 
 def test_missing_source_returns_422(api):
-    client, _, settings = api
+    client, store, settings = api
 
     response = client.post(
         "/ingest",
@@ -188,4 +191,34 @@ def test_missing_source_returns_422(api):
     )
 
     assert response.status_code == 422
+    assert "source" in response.json()["detail"][0]["loc"]
     assert list(settings.incoming_dir.iterdir()) == []
+    assert store.has_running() is False
+
+def test_push_to_loki_false_is_saved_in_job(api):
+    client, store, _ = api
+    content = f"{VALID_1}\n".encode("utf-8")
+
+    response = client.post(
+        "/ingest",
+        data={
+            "source": "bgl",
+            "push_to_loki": "false",
+        },
+        files={
+            "file": ("bgl_new.log", content, "text/plain")
+        },
+    )
+
+    assert response.status_code == 202
+
+    job_id = response.json()["job_id"]
+    job = store.get(job_id)
+
+    assert job is not None
+    assert job.push_to_loki is False
+
+    job_response = client.get(f"/ingest/{job_id}")
+
+    assert job_response.status_code == 200
+    assert job_response.json()["push_to_loki"] is False

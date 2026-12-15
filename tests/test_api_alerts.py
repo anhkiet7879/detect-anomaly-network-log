@@ -197,3 +197,38 @@ def test_empty_alert_list_returns_empty_items(api):
     assert body["items"] == []
     assert body["limit"] == 50
     assert body["offset"] == 0
+
+def test_list_passes_filters_and_pagination(api):
+    client, repository = api
+
+    params = [
+        ("source", "bgl"),
+        ("detector", "Isolation_Forest"),
+        ("alert_type", "IF_MULTIVARIATE"),
+        ("status", "OPEN"),
+        ("status", "ACK"),
+        ("min_score", "0.75"),
+        ("min_severity_score", "3"),
+        ("sort", "severity_desc"),
+        ("limit", "25"),
+        ("offset", "10"),
+    ]
+
+    response = client.get("/alerts", params=params)
+
+    assert response.status_code == 200
+
+    filters = repository.filters
+    assert filters.source == "bgl"
+    assert filters.detector == "Isolation_Forest"
+    assert filters.alert_type == "IF_MULTIVARIATE"
+    assert filters.status == ["OPEN", "ACK"]
+    assert filters.min_score == 0.75
+    assert filters.min_severity_score == 3
+    assert filters.sort == "severity_desc"
+    assert filters.limit == 25
+    assert filters.offset == 10
+
+    body = response.json()
+    assert body["limit"] == 25
+    assert body["offset"] == 10
