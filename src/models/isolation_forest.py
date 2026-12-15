@@ -1,0 +1,267 @@
+"""
+isolation_forest.py — [H7] Isolation Forest cho cửa sổ 5 phút (BGL).
+Đề tài N3.10: Phát hiện bất thường trong log và dữ liệu vận hành mạng
+
+Vai trò:
+  - Bộ phát hiện không giám sát đa chiều trên đặc trưng Bộ A (đếm theo severity/component/node).
+  - Chuẩn chung với runner: .fit(train_df) / .predict(test_df) -> (y_pred, score).
+  - Lưu / nạp mô hình đã đóng băng cho pipeline (models/bgl/, quyết định H10 09/12):
+    joblib (mô hình) + manifest.json (đặc trưng, ngưỡng, tham số, phiên bản thư viện).
+
+Quy ước:
+  - score = -IsolationForest.score_samples(X): càng cao càng bất thường
+    (khớp `score_convention: higher_is_more_anomalous` trong config/detection.yaml).
+  - Không gian đặc trưng: log1p(max(x, 0)) — cùng phép biến đổi với K8 compute_train_feature_stats.
+  - Ngưỡng = phân vị `score_quantile` của điểm trên chính tập Train (đã lọc sạch alert bởi splitter).
+    Vì Train sạch, ngưỡng 0.99 nghĩa là chấp nhận khoảng 1% cửa sổ bình thường bị gắn cờ.
+    `contamination` của sklearn KHÔNG ảnh hưởng score_samples, chỉ dùng khi score_quantile=None.
+  - Cửa sổ rỗng (f_n_logs == 0, có do fill_empty=True; BGL ~76% cửa sổ): bỏ khi fit, khi chấm trả
+    score = 0 và y_pred = 0. Mất dữ liệu / im lặng là việc của luật riêng, không phải của IF.
+  - KHÔNG BAO GIỜ dùng cột nhãn (y, gt_*) làm đặc trưng.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import warnings
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import joblib
+import numpy as np
+import pandas as pd
+import sklearn
+import yaml
+from sklearn.ensemble import IsolationForest
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_DETECTION_CONFIG = os.path.join(PROJECT_ROOT, "config", "detection.yaml")
+DEFAULT_EXPERIMENT_CONFIG = os.path.join(PROJECT_ROOT, "config", "experiment.yaml")
+
+MODEL_FILE = "isolation_forest.joblib"
+MANIFEST_FILE = "manifest.json"
+FORBIDDEN_PREFIXES = ("gt_",)
+FORBIDDEN_NAMES = frozenset({"y", "label", "is_anomaly", "ts_epoch", "ts_utc", "source"})
+
+
+def load_feature_list(experiment_config: str = DEFAULT_EXPERIMENT_CONFIG) -> List[str]:
+    """Danh sách đặc trưng Bộ A khai báo trong config/experiment.yaml (data.features)."""
+    with open(experiment_config, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    feats = (cfg.get("data") or {}).get("features") or []
+    if not feats:
+        raise ValueError(f"Không tìm thấy data.features trong {experiment_config}")
+    return [str(c) for c in feats]
+
+
+def _log_space(values: np.ndarray) -> np.ndarray:
+    return np.log1p(np.maximum(values, 0.0))
+
+
+class IsolationForestModel:
+    """Isolation Forest + ngưỡng phân vị + chính sách cửa sổ rỗng + lưu/nạp mô hình."""
+
+    def __init__(
+        self,
+        features: Sequence[str],
+        n_estimators: int = 100,
+        contamination: float = 0.01,
+        score_quantile: Optional[float] = 0.99,
+        max_samples: Any = "auto",
+        random_state: int = 42,
+        skip_empty: bool = True,
+        empty_col: str = "f_n_logs",
+        version: str = "if_bgl_v1.0",
+        min_train_rows: int = 50,
+    ):
+        features = [str(c) for c in features]
+        if not features:
+            raise ValueError("features không được rỗng")
+        bad = [c for c in features if c in FORBIDDEN_NAMES or c.startswith(FORBIDDEN_PREFIXES)]
+        if bad:
+            raise ValueError(f"Không được dùng cột nhãn/định danh làm đặc trưng: {bad}")
+        if len(set(features)) != len(features):
+            raise ValueError("features bị trùng tên")
+        if score_quantile is not None and not (0.0 < float(score_quantile) < 1.0):
+            raise ValueError("score_quantile phải nằm trong (0, 1)")
+        if not (0.0 < float(contamination) <= 0.5):
+            raise ValueError("contamination phải nằm trong (0, 0.5]")
+
+        self.features: List[str] = features
+        self.n_estimators = int(n_estimators)
+        self.contamination = float(contamination)
+        self.score_quantile = None if score_quantile is None else float(score_quantile)
+        self.max_samples = max_samples
+        self.random_state = int(random_state)
+        self.skip_empty = bool(skip_empty)
+        self.empty_col = str(empty_col)
+        self.version = str(version)
+        self.min_train_rows = int(min_train_rows)
+        self._reset()
+
+    # ------------------------------------------------------------------ cấu hình
+    @classmethod
+    def from_config(
+        cls,
+        features: Optional[Sequence[str]] = None,
+        detection_config: str = DEFAULT_DETECTION_CONFIG,
+        experiment_config: str = DEFAULT_EXPERIMENT_CONFIG,
+        **overrides: Any,
+    ) -> "IsolationForestModel":
+        """Đọc tham số từ config/detection.yaml (khối isolation_forest + versions.if_version)."""
+        with open(detection_config, "r", encoding="utf-8") as f:
+            det = yaml.safe_load(f) or {}
+        ifc = det.get("isolation_forest") or {}
+        params: Dict[str, Any] = {
+            "n_estimators": ifc.get("n_estimators", 100),
+            "contamination": ifc.get("contamination", 0.01),
+            "score_quantile": ifc.get("score_quantile", 0.99),
+            "random_state": ifc.get("random_state", 42),
+            "version": (det.get("versions") or {}).get("if_version", "if_bgl_v1.0"),
+        }
+        params.update(overrides)
+        feats = list(features) if features is not None else load_feature_list(experiment_config)
+        return cls(feats, **params)
+
+    def get_params(self) -> Dict[str, Any]:
+        return {
+            "n_estimators": self.n_estimators,
+            "contamination": self.contamination,
+            "score_quantile": self.score_quantile,
+            "max_samples": self.max_samples,
+            "random_state": self.random_state,
+            "skip_empty": self.skip_empty,
+            "empty_col": self.empty_col,
+            "version": self.version,
+        }
+
+    def _reset(self) -> None:
+        self.model_: Optional[IsolationForest] = None
+        self.threshold_: Optional[float] = None
+        self.train_stats_: Dict[str, Tuple[float, float]] = {}
+        self.n_train_: int = 0
+        self.n_train_skipped_empty_: int = 0
+        self.train_range_: Optional[Tuple[float, float]] = None
+
+    @property
+    def is_fitted(self) -> bool:
+        return self.model_ is not None and self.threshold_ is not None
+
+    # ------------------------------------------------------------------ dữ liệu
+    def _matrix(self, df: pd.DataFrame) -> np.ndarray:
+        missing = [c for c in self.features if c not in df.columns]
+        if missing:
+            raise KeyError(f"Thiếu cột đặc trưng: {missing}")
+        X = df[self.features].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+        if not np.isfinite(X).all():
+            raise ValueError("Đặc trưng chứa NaN/Inf hoặc giá trị không phải số")
+        return _log_space(X)
+
+    def _empty_mask(self, df: pd.DataFrame) -> np.ndarray:
+        if not self.skip_empty or self.empty_col not in df.columns:
+            return np.zeros(len(df), dtype=bool)
+        return pd.to_numeric(df[self.empty_col], errors="coerce").fillna(0).to_numpy() <= 0
+
+    # ------------------------------------------------------------------ học / chấm
+    def fit(self, train_df: pd.DataFrame) -> "IsolationForestModel":
+        """Học trên tập Train ĐÃ LỌC SẠCH (splitter clean_train_only). Reset trạng thái cũ."""
+        self._reset()
+        empty = self._empty_mask(train_df)
+        fit_df = train_df.loc[~empty]
+        if len(fit_df) < self.min_train_rows:
+            raise ValueError(
+                f"Chỉ có {len(fit_df)} cửa sổ có log để học (cần >= {self.min_train_rows})"
+            )
+        X = self._matrix(fit_df)
+        model = IsolationForest(
+            n_estimators=self.n_estimators,
+            contamination=self.contamination,
+            max_samples=self.max_samples,
+            random_state=self.random_state,
+            n_jobs=-1,
+        )
+        model.fit(X)
+        train_scores = -model.score_samples(X)
+        q = self.score_quantile if self.score_quantile is not None else 1.0 - self.contamination
+        self.model_ = model
+        self.threshold_ = float(np.quantile(train_scores, q))
+        # Thống kê Train (mean/std trên log1p) cho H8 — cùng định nghĩa với K8 build_top_features
+        self.train_stats_ = {
+            c: (float(X[:, i].mean()), float(X[:, i].std(ddof=0))) for i, c in enumerate(self.features)
+        }
+        self.n_train_ = int(len(fit_df))
+        self.n_train_skipped_empty_ = int(empty.sum())
+        if "ts_epoch" in fit_df.columns and len(fit_df):
+            ts = pd.to_numeric(fit_df["ts_epoch"], errors="coerce")
+            self.train_range_ = (float(ts.min()), float(ts.max()))
+        return self
+
+    def score(self, df: pd.DataFrame) -> np.ndarray:
+        """Điểm bất thường (cao = lạ). Cửa sổ rỗng = 0.0 khi skip_empty."""
+        if not self.is_fitted:
+            raise RuntimeError("Mô hình chưa được fit/nạp")
+        scores = np.zeros(len(df), dtype=float)
+        if len(df) == 0:
+            return scores
+        empty = self._empty_mask(df)
+        if (~empty).any():
+            scores[~empty] = -self.model_.score_samples(self._matrix(df.loc[~empty]))
+        return scores
+
+    def predict(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Trả (y_pred, score) giống BaseDetector của runner. y_pred = score >= ngưỡng, rỗng luôn 0."""
+        scores = self.score(df)
+        y_pred = (scores >= self.threshold_).astype(int)
+        y_pred[self._empty_mask(df)] = 0
+        return y_pred, scores
+
+    # ------------------------------------------------------------------ lưu / nạp
+    def manifest(self) -> Dict[str, Any]:
+        if not self.is_fitted:
+            raise RuntimeError("Mô hình chưa được fit")
+        return {
+            "detector": "Isolation_Forest",
+            "if_version": self.version,
+            "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "sklearn_version": sklearn.__version__,
+            "feature_names": self.features,
+            "feature_space": "log1p(max(x,0))",
+            "score_convention": "higher_is_more_anomalous",
+            "threshold": self.threshold_,
+            "params": self.get_params(),
+            "n_train_windows": self.n_train_,
+            "n_train_skipped_empty": self.n_train_skipped_empty_,
+            "train_range_epoch": list(self.train_range_) if self.train_range_ else None,
+            "train_stats_log1p": {k: list(v) for k, v in self.train_stats_.items()},
+        }
+
+    def save(self, out_dir: str) -> Dict[str, str]:
+        os.makedirs(out_dir, exist_ok=True)
+        model_path = os.path.join(out_dir, MODEL_FILE)
+        manifest_path = os.path.join(out_dir, MANIFEST_FILE)
+        joblib.dump(self.model_, model_path)
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(self.manifest(), f, ensure_ascii=False, indent=2)
+        return {"model": model_path, "manifest": manifest_path}
+
+    @classmethod
+    def load(cls, in_dir: str) -> "IsolationForestModel":
+        with open(os.path.join(in_dir, MANIFEST_FILE), "r", encoding="utf-8") as f:
+            man = json.load(f)
+        if man.get("sklearn_version") != sklearn.__version__:
+            warnings.warn(
+                f"Mô hình lưu bằng scikit-learn {man.get('sklearn_version')}, đang chạy "
+                f"{sklearn.__version__}: kết quả có thể lệch, nên train lại.",
+                RuntimeWarning,
+            )
+        params = dict(man["params"])
+        obj = cls(man["feature_names"], **params)
+        obj.model_ = joblib.load(os.path.join(in_dir, MODEL_FILE))
+        obj.threshold_ = float(man["threshold"])
+        obj.train_stats_ = {k: (float(v[0]), float(v[1])) for k, v in man["train_stats_log1p"].items()}
+        obj.n_train_ = int(man.get("n_train_windows", 0))
+        obj.n_train_skipped_empty_ = int(man.get("n_train_skipped_empty", 0))
+        tr = man.get("train_range_epoch")
+        obj.train_range_ = (float(tr[0]), float(tr[1])) if tr else None
+        return obj
