@@ -7,10 +7,10 @@ Tài liệu này mô tả quy trình **CI/CD trên GitHub Actions** và cách ch
 ## 1. Kiến trúc Pipeline
 
 - **CI (`.github/workflows/ci.yml`):** Tự động chạy trên mọi `pull_request` vào nhánh `main` (và được `cd.yml` gọi lại qua `workflow_call` khi `push` lên `main` hoặc tạo tag `v*.*.*`), gồm 4 job song song:
-  1. `lint-and-config`: Kiểm tra lỗi cú pháp/biến chưa khai báo bằng `ruff` (cấu hình mức cân bằng trong `pyproject.toml`), kiểm tra YAML (`config/`, `.github/`), JSON (`config/grafana/dashboards/`), kiểm tra `docker compose config -q` (cả file gốc, `--profile api`, `p6`, `p7`), và chặn file tracked `.env` / `.env.*` (trừ `.env.example`) hoặc > 50 MB.
+  1. `lint-and-config`: Kiểm tra lỗi cú pháp/biến chưa khai báo bằng `ruff` (cấu hình mức cân bằng trong `pyproject.toml`), kiểm tra YAML (`config/`, `.github/`), JSON (`config/grafana/dashboards/`), kiểm tra `docker compose config --format json` (khớp `POSTGRES_DB`, `POSTGRES_USER`, cổng host và profile `api` trên cả bản gốc, `p6`, `p7`), và chặn file tracked `.env` / `.env.*` (trừ `.env.example`) hoặc > 50 MB.
   2. `unit-tests`: Cài `requirements.txt` trên Python 3.11 và chạy toàn bộ bộ test `pytest`.
   3. `integration-postgres-smoke`: Dựng `postgres:16-alpine`, nạp `database/init.sql`, sau đó chạy `scripts/ci_smoke_test.py` kiểm tra `/health`, `GET /alerts`, `GET /alerts/{alert_id}` (kèm `evidence`, `loki_query`, `playbook`) và `PATCH /alerts/{alert_id}/feedback`.
-  4. `docker-build-check`: Kiểm tra `Dockerfile` build thành công (không push).
+  4. `docker-build-check`: Kiểm tra `Dockerfile` build thành công (không push) và chạy smoke test nhẹ `postgres + api` trên cả hai overlay `P6` (`127.0.0.1:28000`) và `P7` (`127.0.0.1:38000`) xác nhận `/health` có `postgres: true` và `GET /alerts` trả HTTP 200.
 
 - **CD (`.github/workflows/cd.yml`):** Tự động chạy khi merge vào `main`, tạo tag `v*.*.*`, hoặc chạy tay (`workflow_dispatch`):
   1. `verify`: Gọi lại toàn bộ CI workflow để đảm bảo 100% gate xanh.
@@ -40,11 +40,11 @@ docker compose -f docker-compose.yml --profile api config -q
 ```bash
 docker compose --profile api up --build
 ```
-Các lệnh chạy stack P6/P7 cũ (`docker compose -f docker-compose.yml -f docker-compose.p6.yml up`) vẫn giữ nguyên hành vi vì service `api` dùng `profiles: ["api"]`.
+Các lệnh chạy stack P6/P7 cũ (`docker compose -f docker-compose.yml -f docker-compose.p6.yml up`) vẫn giữ nguyên hành vi vì service `api` dùng `profiles: ["api"]`. Nếu bật thêm API cùng stack P6/P7 bằng `--profile api`, API sẽ tự trỏ đúng database (`vnpt_log_p6` trên `127.0.0.1:28000`, `vnpt_log_p7` trên `127.0.0.1:38000`).
 
 ---
 
-## 3. Thao tác cấu hình một lần trên GitHub UI (Dành cho Leader)
+## 3. Thao tác cấu hình một lần trên GitHub UI
 
 Sau khi mở PR CI/CD để workflow `CI` chạy thành công lần đầu và merge PR vào `main`:
 

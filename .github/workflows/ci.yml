@@ -74,10 +74,56 @@ jobs:
 
       - name: Validate Docker Compose configurations
         run: |
-          docker compose -f docker-compose.yml config -q
-          docker compose -f docker-compose.yml --profile api config -q
-          docker compose -f docker-compose.yml -f docker-compose.p6.yml config -q
-          P7_GRAFANA_DB_PASSWORD=ci_dummy_password docker compose -f docker-compose.yml -f docker-compose.p7.yml config -q
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          cases = [
+              ("default", ["-f", "docker-compose.yml"], False, None, None),
+              ("default+api", ["-f", "docker-compose.yml", "--profile", "api"], True, "vnpt_log", "8000"),
+              ("p6", ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml"], False, None, None),
+              ("p6+api", ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml", "--profile", "api"], True, "vnpt_log_p6", "28000"),
+              ("p7", ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml"], False, None, None),
+              ("p7+api", ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml", "--profile", "api"], True, "vnpt_log_p7", "38000"),
+          ]
+          env = os.environ.copy()
+          env["P7_GRAFANA_DB_PASSWORD"] = "ci_dummy_password"
+
+          for name, args, expect_api, exp_db, exp_port in cases:
+              out = subprocess.check_output(
+                  ["docker", "compose", *args, "config", "--format", "json"],
+                  env=env,
+                  text=True,
+              )
+              cfg = json.loads(out)
+              svcs = cfg.get("services", {})
+              has_api = "api" in svcs
+              if has_api != expect_api:
+                  raise SystemExit(f"{name}: expected api present={expect_api}, got {has_api}")
+              if not expect_api:
+                  continue
+
+              api_env = svcs["api"].get("environment", {})
+              pg_env = svcs["postgres"].get("environment", {})
+              assert api_env.get("POSTGRES_DB") == exp_db, f"{name}: api POSTGRES_DB={api_env.get('POSTGRES_DB')} != {exp_db}"
+              assert pg_env.get("POSTGRES_DB") == exp_db, f"{name}: postgres POSTGRES_DB={pg_env.get('POSTGRES_DB')} != {exp_db}"
+              assert api_env.get("POSTGRES_USER") == pg_env.get("POSTGRES_USER"), (
+                  f"{name}: api POSTGRES_USER={api_env.get('POSTGRES_USER')} != {pg_env.get('POSTGRES_USER')}"
+              )
+
+              ports = svcs["api"].get("ports", [])
+              assert len(ports) == 1, f"{name}: expected 1 api port, got {ports}"
+              assert str(ports[0].get("published")) == exp_port, f"{name}: api port={ports[0]} != {exp_port}"
+              assert ports[0].get("host_ip") == "127.0.0.1", f"{name}: api host_ip={ports[0].get('host_ip')} != 127.0.0.1"
+
+              if name == "p7+api":
+                  grafana_user = svcs["grafana"].get("environment", {}).get("POSTGRES_USER")
+                  assert grafana_user == "p7_grafana", f"p7+api: grafana POSTGRES_USER={grafana_user} != p7_grafana"
+                  assert api_env.get("POSTGRES_USER") != "p7_grafana", "p7+api: api must not use read-only p7_grafana"
+
+          print(f"Validated {len(cases)} Docker Compose configurations successfully")
+          PY
 
   unit-tests:
     runs-on: ubuntu-latest
@@ -175,6 +221,74 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          load: true
+          tags: n310-api:ci-verify
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test API + PostgreSQL on P6 and P7 Compose overlays
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.request
+
+          variants = [
+              (
+                  "p6-ci",
+                  ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml"],
+                  28000,
+                  {"API_IMAGE": "n310-api:ci-verify"},
+              ),
+              (
+                  "p7-ci",
+                  ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml"],
+                  38000,
+                  {"API_IMAGE": "n310-api:ci-verify", "P7_GRAFANA_DB_PASSWORD": "ci_p7_grafana_only"},
+              ),
+          ]
+
+          for project, files, port, extra_env in variants:
+              base_cmd = ["docker", "compose", "-p", project, *files, "--profile", "api"]
+              env = {**os.environ, **extra_env}
+              try:
+                  subprocess.run(
+                      [*base_cmd, "up", "-d", "--no-build", "postgres", "api"],
+                      env=env,
+                      check=True,
+                  )
+
+                  health_url = f"http://127.0.0.1:{port}/health"
+                  last_err = None
+                  for _ in range(30):
+                      try:
+                          with urllib.request.urlopen(health_url, timeout=10) as resp:
+                              if resp.status == 200:
+                                  payload = json.loads(resp.read().decode("utf-8"))
+                                  if payload.get("postgres") is True:
+                                      break
+                                  last_err = f"postgres not ready yet: {payload}"
+                      except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                          last_err = repr(exc)
+                      time.sleep(1)
+                  else:
+                      raise RuntimeError(f"{project}: /health did not report postgres=True in time ({last_err})")
+
+                  alerts_url = f"http://127.0.0.1:{port}/alerts"
+                  with urllib.request.urlopen(alerts_url, timeout=10) as resp:
+                      assert resp.status == 200, f"{project}: /alerts HTTP {resp.status}"
+                      alerts_payload = json.loads(resp.read().decode("utf-8"))
+                  assert isinstance(alerts_payload, dict), f"{project}: /alerts payload is not dict"
+                  assert isinstance(alerts_payload.get("items"), list), f"{project}: /alerts missing items list"
+                  assert isinstance(alerts_payload.get("total"), int), f"{project}: /alerts missing total int"
+                  print(f"{project}: /health (postgres=True) and /alerts (HTTP 200, total={alerts_payload['total']}) passed")
+              except Exception:
+                  subprocess.run([*base_cmd, "logs", "--no-color", "postgres", "api"], env=env, check=False)
+                  raise
+              finally:
+                  subprocess.run([*base_cmd, "down", "-v", "--remove-orphans"], env=env, check=False)
+          PY
