@@ -230,6 +230,7 @@ jobs:
       - name: Smoke test API + PostgreSQL on P6 and P7 Compose overlays
         run: |
           python3 - <<'PY'
+          import http.client
           import json
           import os
           import subprocess
@@ -272,7 +273,7 @@ jobs:
                                   if payload.get("postgres") is True:
                                       break
                                   last_err = f"postgres not ready yet: {payload}"
-                      except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                      except (urllib.error.URLError, http.client.HTTPException, OSError, json.JSONDecodeError) as exc:
                           last_err = repr(exc)
                       time.sleep(1)
                   else:
