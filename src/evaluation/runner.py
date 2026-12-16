@@ -220,21 +220,43 @@ class IsolationForestDetector(BaseDetector):
         self._is_fitted = False
         self._all_empty_train = False
 
+    def _validate_dataframe(
+        self, df: pd.DataFrame, *, stage: str
+    ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+        """Kiểm tra đủ cột đặc trưng và không có NaN/Inf trước khi lọc hay chấm điểm."""
+        missing_cols = [col for col in self.features if col not in df.columns]
+        if missing_cols:
+            raise KeyError(f"Thiếu cột đặc trưng cho IsolationForestDetector: {missing_cols}")
+
+        X = df[self.features].to_numpy(dtype=float, na_value=np.nan)
+        if not np.isfinite(X).all():
+            raise ValueError(f"{stage} chứa giá trị NaN hoặc Inf trong các cột đặc trưng.")
+
+        f_n_logs: Optional[np.ndarray] = None
+        if self.ignore_empty_windows and "f_n_logs" in df.columns:
+            f_n_logs = df["f_n_logs"].to_numpy(dtype=float, na_value=np.nan)
+            if not np.isfinite(f_n_logs).all():
+                raise ValueError(f"{stage} chứa giá trị NaN hoặc Inf trong cột 'f_n_logs'.")
+
+        return X, f_n_logs
+
     def fit(self, train_df: pd.DataFrame) -> "IsolationForestDetector":
         if train_df.empty:
             raise ValueError("train_df rỗng, không thể fit IsolationForestDetector.")
         self.reset()
 
-        fit_df = train_df
-        if self.ignore_empty_windows and "f_n_logs" in train_df.columns:
-            non_empty = train_df[train_df["f_n_logs"] > 0]
-            if non_empty.empty:
-                # Toàn bộ tập huấn luyện chỉ có cửa sổ rỗng (f_n_logs == 0) -> dự đoán 0, không fit trên toàn số 0
+        X, f_n_logs = self._validate_dataframe(train_df, stage="train_df")
+        if f_n_logs is not None:
+            non_empty_mask = f_n_logs > 0
+            if not non_empty_mask.any():
+                # Toàn bộ tập huấn luyện chỉ có cửa sổ rỗng (f_n_logs <= 0) -> dự đoán 0, không fit trên toàn số 0
                 self._all_empty_train = True
                 self._is_fitted = True
                 self.threshold_ = float("inf")
                 return self
-            fit_df = non_empty
+            X_fit = X[non_empty_mask]
+        else:
+            X_fit = X
 
         # Khởi tạo mô hình mới hoàn toàn
         self.model = IsolationForest(
@@ -243,7 +265,7 @@ class IsolationForestDetector(BaseDetector):
             random_state=self.random_state,
             n_jobs=-1,
         )
-        X_train = _safe_log1p(fit_df[self.features].to_numpy(float))
+        X_train = _safe_log1p(X_fit)
         self.model.fit(X_train)
 
         # Tính ngưỡng phân vị dựa trên chính dữ liệu học
@@ -260,29 +282,25 @@ class IsolationForestDetector(BaseDetector):
     def predict(self, test_df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
         if not self._is_fitted:
             raise RuntimeError("Mô hình chưa được fit trước khi predict.")
+        X, f_n_logs = self._validate_dataframe(test_df, stage="test_df")
         if test_df.empty:
             return np.array([], dtype=int), np.array([], dtype=float)
         if self._all_empty_train:
             n_rows = len(test_df)
             return np.zeros(n_rows, dtype=int), np.zeros(n_rows, dtype=float)
 
-        missing_cols = [col for col in self.features if col not in test_df.columns]
-        if missing_cols:
-            raise KeyError(f"Thiếu cột đặc trưng cho IsolationForestDetector: {missing_cols}")
-
-        if self.ignore_empty_windows and "f_n_logs" in test_df.columns:
-            f_n_logs = test_df["f_n_logs"].to_numpy(float)
-            non_empty_mask = ~(f_n_logs <= 0)
+        if f_n_logs is not None:
+            non_empty_mask = f_n_logs > 0
             y_pred = np.zeros(len(test_df), dtype=int)
             raw_scores = np.zeros(len(test_df), dtype=float)
             if non_empty_mask.any():
-                X_non_empty = _safe_log1p(test_df.loc[non_empty_mask, self.features].to_numpy(float))
+                X_non_empty = _safe_log1p(X[non_empty_mask])
                 non_empty_scores = -self.model.score_samples(X_non_empty)
                 raw_scores[non_empty_mask] = non_empty_scores
                 y_pred[non_empty_mask] = (non_empty_scores >= self.threshold_).astype(int)
             return y_pred, raw_scores
 
-        X_test = _safe_log1p(test_df[self.features].to_numpy(float))
+        X_test = _safe_log1p(X)
         raw_scores = -self.model.score_samples(X_test)
         y_pred = (raw_scores >= self.threshold_).astype(int)
         return y_pred, raw_scores

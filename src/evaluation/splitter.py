@@ -13,6 +13,7 @@ Quy tắc cốt lõi:
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Dict, Generator, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
@@ -39,7 +40,7 @@ def normalize_timestamp_series(ts: pd.Series, col_name: str = "ts_epoch") -> pd.
     num = pd.to_numeric(ts, errors="coerce")
     if num.notna().all() and np.isfinite(num.to_numpy(dtype=float)).all():
         return num
-    if all(isinstance(v, (str, pd.Timestamp)) for v in raw_vals):
+    if all(isinstance(v, (str, datetime)) for v in raw_vals):
         dt = pd.to_datetime(ts, utc=True, errors="coerce")
         if dt.isna().any():
             raise ValueError(f"Cột thời gian '{col_name}' chứa chuỗi thời gian không hợp lệ.")
@@ -120,27 +121,32 @@ class TimeSeriesDataSplitter:
         if not self.clean_train_only:
             return train_df
 
-        label_col = (
-            self.anomaly_col
-            if self.anomaly_col in train_df.columns
-            else ("gt_is_alert" if "gt_is_alert" in train_df.columns else None)
-        )
-        if label_col is not None:
-            win_step = self.window_duration_sec
-            if (
-                win_step > 0
-                and not train_df.empty
-                and self.timestamp_col in train_df.columns
-                and ("message" in train_df.columns or label_col == "gt_is_alert")
-            ):
-                # Với log thô, loại trọn cửa sổ có chứa dòng bất thường theo đúng window_duration_sec
-                wins = (train_df[self.timestamp_col].to_numpy(dtype=float) // win_step) * win_step
-                bad_wins = np.unique(wins[train_df[label_col].to_numpy() != 0])
-                if len(bad_wins) > 0:
-                    return train_df[~np.isin(wins, bad_wins)].copy()
-                return train_df.copy()
-            return train_df[train_df[label_col] == 0].copy()
-        return train_df
+        candidate_cols = [self.anomaly_col]
+        if self.anomaly_col == "y" or self.anomaly_col not in train_df.columns:
+            candidate_cols.append("gt_is_alert")
+        label_cols = [c for c in dict.fromkeys(candidate_cols) if c in train_df.columns]
+        if not label_cols:
+            return train_df
+
+        anomaly_mask = np.zeros(len(train_df), dtype=bool)
+        for col in label_cols:
+            vals = train_df[col]
+            anomaly_mask |= vals.ne(0).fillna(True).to_numpy(dtype=bool)
+
+        win_step = self.window_duration_sec
+        if (
+            win_step > 0
+            and not train_df.empty
+            and self.timestamp_col in train_df.columns
+            and ("message" in train_df.columns or "gt_is_alert" in label_cols)
+        ):
+            # Với log thô, loại trọn cửa sổ có chứa dòng bất thường theo đúng window_duration_sec
+            wins = (train_df[self.timestamp_col].to_numpy(dtype=float) // win_step) * win_step
+            bad_wins = np.unique(wins[anomaly_mask])
+            if len(bad_wins) > 0:
+                return train_df[~np.isin(wins, bad_wins)].copy()
+            return train_df.copy()
+        return train_df[~anomaly_mask].copy()
 
     def split_holdout_by_time(
         self,
@@ -231,12 +237,8 @@ class TimeSeriesDataSplitter:
         end_col = "end_ts" if "end_ts" in eps.columns else "end_utc"
 
         # Chuyển đổi timestamp sang epoch giây chuẩn (float)
-        if pd.api.types.is_string_dtype(eps[time_col]):
-            eps["start_epoch"] = pd.to_datetime(eps[time_col], utc=True).map(lambda x: x.timestamp())
-            eps["end_epoch"] = pd.to_datetime(eps[end_col], utc=True).map(lambda x: x.timestamp())
-        else:
-            eps["start_epoch"] = eps[time_col].astype(float)
-            eps["end_epoch"] = eps[end_col].astype(float)
+        eps["start_epoch"] = normalize_timestamp_series(eps[time_col], time_col).astype(float)
+        eps["end_epoch"] = normalize_timestamp_series(eps[end_col], end_col).astype(float)
 
         # Lọc mọi episode giao với khoảng dữ liệu của df (kể cả episode bắt đầu trước/kết thúc sau)
         # Với cửa sổ căn biên nửa mở [max_df_ts, max_df_ts + win_sec), biên phải là < df_end_ts
