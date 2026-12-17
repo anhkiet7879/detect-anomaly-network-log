@@ -18,7 +18,7 @@ Tài liệu này mô tả quy trình **CI/CD trên GitHub Actions** và cách ch
      `ghcr.io/anhkiet7879/detect-anomaly-network-log`
      Các tag được sinh tự động: `main`, `latest` (khi merge `main`), `sha-<commit_ngắn>`, và `<version>` (khi đẩy tag `vX.Y.Z`).
 
-- **Dependabot (`.github/dependabot.yml`):** Tự động kiểm tra cập nhật thư viện `pip` và `github-actions` hàng tuần (tối đa 5 PR mở cùng lúc).
+- **Dependabot (`.github/dependabot.yml`):** Kiểm tra cập nhật phiên bản `github-actions` hằng tháng, gom chung một nhóm, tối đa 1 PR phiên bản mở cùng lúc (đã tắt version-update cho `pip` vì `requirements.txt` dùng dải phiên bản linh hoạt cho nhóm).
 
 ---
 
