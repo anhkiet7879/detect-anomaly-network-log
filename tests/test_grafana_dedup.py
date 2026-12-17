@@ -44,13 +44,20 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         "deduplication": {"first_ts_epoch": start, "last_ts_epoch": 10**50},
     }))
     unusable = dict(normal, alert_id=f"{fixture}-unusable", ts_epoch=2**63 - 1, evidence="{}")
+    unsupported_evidence = {
+        "window": {"ts_epoch": start, "duration_sec": 300},
+        "deduplication": {"first_ts_epoch": start, "last_ts_epoch": 253402300499},
+    }
+    unsupported = dict(normal, alert_id=f"{fixture}-unsupported", evidence=json.dumps(unsupported_evidence))
+    upper_utc = dict(normal, alert_id=f"{fixture}-upper-utc", ts_epoch=253402300499,
+                     ts_utc="9999-12-31T23:54:59Z", evidence="{}")
 
     with psycopg.connect(
         host="127.0.0.1", port=35432, dbname="vnpt_log_p7",
         user=os.getenv("POSTGRES_USER", "vnpt"), password=os.environ["POSTGRES_PASSWORD"],
         connect_timeout=5,
     ) as db, db.cursor() as cursor:
-        cursor.executemany(INSERT_ALERT, [merged.to_db_row(), normal, malformed, unusable])
+        cursor.executemany(INSERT_ALERT, [merged.to_db_row(), normal, malformed, unusable, unsupported, upper_utc])
 
     events = [(-1, "before"), (0, "first"), (300, "second"), (600, "third"),
               (899, "last-second"), (900, "end"), (901, "after")]
@@ -133,6 +140,18 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
             single_panes = parse_qs(urlsplit(single["loki_url"][0]).query)["panes"][0]
             assert json.loads(single_panes)["alert"]["range"] == expected_range
 
+        detail_url = urlsplit(urls[unsupported["alert_id"]])
+        assert detail_url.path == "/d/p7-alert-detail"
+        assert parse_qs(detail_url.query) == {"var-alert_id": [unsupported["alert_id"]]}
+        for alert in (unsupported, upper_utc):
+            alert_var = {"alert_id": alert["alert_id"]}
+            summary = query(targets[1], alert_var)
+            assert summary["alert_id"] == [alert["alert_id"]]
+            assert summary["loki_url"] == [None]
+        evidence = query(targets[3], {"alert_id": unsupported["alert_id"]})
+        assert {block: json.loads(content) for block, content in
+                zip(evidence["block"], evidence["content"])} == unsupported_evidence
+
         invalid_summary = query(targets[1], {"alert_id": unusable["alert_id"]})
         assert invalid_summary["time"] == [None]
         assert invalid_summary["loki_url"] == [None]
@@ -160,11 +179,16 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
                  (1118765700, 1118766000), id="fractional-epoch"),
     pytest.param({"deduplication": {"first_ts_epoch": 10**50, "last_ts_epoch": 10**50}},
                  (1118765700, 1118766000), id="timestamp-out-of-range"),
+    # The full range fits the UTC calendar, but neither endpoint fits Loki's int64 nanoseconds.
     pytest.param({"deduplication": {"first_ts_epoch": 253402300499, "last_ts_epoch": 253402300499},
                   "window": {"ts_epoch": 253402300499, "duration_sec": 300}},
-                 (253402300499, 253402300799), id="upper-utc-bound"),
+                 (None, None), id="upper-utc-bound"),
     pytest.param({"deduplication": {"first_ts_epoch": 1118765100, "last_ts_epoch": 253402300799}},
-                 (1118765700, 1118766000), id="incident-end-out-of-range"),
+                 (None, None), id="incident-end-out-of-range"),
+    pytest.param({"deduplication": {"first_ts_epoch": -9223372037, "last_ts_epoch": 1118765700}},
+                 (None, None), id="incident-start-one-second-below-loki"),
+    pytest.param({"deduplication": {"first_ts_epoch": 1118765100, "last_ts_epoch": 9223371737}},
+                 (None, None), id="incident-end-one-second-above-loki"),
     pytest.param({"window": {"duration_sec": "420"},
                   "deduplication": {"first_ts_epoch": 1118765100, "last_ts_epoch": 1118766300}},
                  (1118765100, 1118766600), id="string-duration-on-valid-incident"),
@@ -175,6 +199,22 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
                  (1118764800, 1118766600), id="union-with-representative"),
 ])
 def test_postgres_loki_bounds_as_readonly_grafana_user(compose_running, evidence, expected):
+    assert postgres_loki_bounds(1118765700, evidence) == expected
+
+
+@pytest.mark.parametrize(("epoch", "expected"), [
+    pytest.param(-9223372036, (-9223372036, -9223371736), id="lower-loki-bound"),
+    pytest.param(-9223372037, (None, None), id="lower-loki-bound-minus-one"),
+    pytest.param(9223371736, (9223371736, 9223372036), id="upper-loki-bound"),
+    pytest.param(9223371737, (None, None), id="upper-loki-bound-plus-one"),
+    pytest.param(-(2**63), (None, None), id="min-bigint"),
+    pytest.param(2**63 - 1, (None, None), id="max-bigint"),
+])
+def test_postgres_loki_whole_second_limits(compose_running, epoch, expected):
+    assert postgres_loki_bounds(epoch, {}) == expected
+
+
+def postgres_loki_bounds(epoch, evidence):
     import psycopg
     from psycopg.types.json import Jsonb
 
@@ -182,6 +222,5 @@ def test_postgres_loki_bounds_as_readonly_grafana_user(compose_running, evidence
         host="127.0.0.1", port=35432, dbname="vnpt_log_p7", user="p7_grafana",
         password=os.environ["P7_GRAFANA_DB_PASSWORD"], connect_timeout=5,
     ) as db:
-        bounds = db.execute("SELECT * FROM public.alert_loki_bounds(%s, %s)",
-                            (1118765700, Jsonb(evidence))).fetchone()
-    assert bounds == expected
+        return db.execute("SELECT * FROM public.alert_loki_bounds(%s, %s)",
+                          (epoch, Jsonb(evidence))).fetchone()

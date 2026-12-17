@@ -125,7 +125,9 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
 
 Với alert gộp theo PR #95, khoảng truy xuất Loki từ `deduplication.first_ts_epoch` đến `deduplication.last_ts_epoch + window.duration_sec`. P6 và P7 dùng cùng cách tính với H11 cho Evidence hợp lệ, bao gồm cả cửa sổ đại diện khi nó nằm ngoài hai mốc dedup. `deduplication.duration_sec` đo khoảng cách giữa hai mốc đầu cửa sổ. Với ba cửa sổ 5 phút liên tiếp, giá trị này là 600 giây và khoảng truy xuất dài 900 giây.
 
-Nếu thiếu mốc dedup, mốc sai kiểu, đảo thứ tự hoặc tạo khoảng vượt phạm vi UTC hỗ trợ, dashboard dùng một cửa sổ. Mốc đầu ưu tiên `evidence.window.ts_epoch` hợp lệ rồi mới dùng `alerts.ts_epoch`. Dashboard dùng 300 giây khi `window.duration_sec` thiếu hoặc không hợp lệ và chỉ tạo liên kết khi xác định được khoảng thời gian.
+Nếu thiếu mốc dedup, mốc sai kiểu hoặc đảo thứ tự, dashboard dùng một cửa sổ. Mốc đầu ưu tiên `evidence.window.ts_epoch` hợp lệ rồi mới dùng `alerts.ts_epoch`. Dashboard dùng 300 giây khi `window.duration_sec` thiếu hoặc không hợp lệ.
+
+Khoảng truy xuất Loki là `[start, end)`. Cả hai mốc giây nguyên phải nằm trong `[-9223372036, 9223372036]` để biểu diễn được bằng nanosecond int64 mà Loki 2.9.2 đọc. Nếu toàn bộ khoảng không biểu diễn được, P7 vẫn tra cứu alert và Evidence theo ID. Link từ P6 bỏ tham số thời gian và P7 không tạo link Loki.
 
 ---
 

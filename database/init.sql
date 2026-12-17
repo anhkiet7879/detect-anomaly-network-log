@@ -74,24 +74,34 @@ AS $$
                CASE WHEN jsonb_typeof(evidence #> '{deduplication,last_ts_epoch}') = 'number'
                     THEN (evidence #> '{deduplication,last_ts_epoch}')::numeric END AS last_epoch
     ), window_bounds AS (
-        SELECT first_epoch, last_epoch, min_epoch, max_epoch,
-               CASE WHEN window_epoch = trunc(window_epoch) AND window_epoch BETWEEN min_epoch AND max_epoch - 1
-                    THEN window_epoch::bigint
-                    WHEN alert_epoch BETWEEN min_epoch AND max_epoch - 1 THEN alert_epoch END AS window_start,
+        SELECT CASE WHEN window_epoch = trunc(window_epoch) AND window_epoch BETWEEN min_epoch AND max_epoch
+                    THEN window_epoch
+                    WHEN alert_epoch BETWEEN min_epoch AND max_epoch THEN alert_epoch END AS window_start,
                CASE WHEN window_seconds = trunc(window_seconds) AND window_seconds BETWEEN 1 AND max_epoch - min_epoch
-                    THEN window_seconds::bigint ELSE 300 END AS duration_sec
+                    THEN window_seconds ELSE 300 END AS duration_sec,
+               first_epoch, last_epoch,
+               first_epoch >= min_epoch AND first_epoch = trunc(first_epoch)
+                   AND last_epoch BETWEEN first_epoch AND max_epoch
+                   AND last_epoch = trunc(last_epoch) AS valid_dedup
         FROM parsed
         CROSS JOIN (VALUES (-62135596800::bigint, 253402300799::bigint)) AS utc(min_epoch, max_epoch)
     ), bounds AS (
-        -- Match H11's union with the representative window and keep the end in UTC years 0001–9999.
-        SELECT *, first_epoch >= min_epoch AND first_epoch = trunc(first_epoch)
-                  AND last_epoch >= first_epoch AND last_epoch = trunc(last_epoch)
-                  AND greatest(window_start, last_epoch) <= max_epoch - duration_sec AS valid_dedup
+        -- Include the representative window and the full incident before checking Loki's range.
+        SELECT CASE WHEN valid_dedup THEN least(window_start, first_epoch)
+                    ELSE window_start END AS range_start,
+               (CASE WHEN valid_dedup THEN greatest(window_start, last_epoch)
+                     ELSE window_start END) + duration_sec AS range_end
         FROM window_bounds
+    ), checked AS (
+        -- These are the whole seconds that fit in signed int64 nanoseconds.
+        SELECT range_start, range_end,
+               range_start BETWEEN min_loki_epoch AND max_loki_epoch
+                   AND range_end BETWEEN min_loki_epoch AND max_loki_epoch
+                   AND range_start < range_end AS supported
+        FROM bounds
+        CROSS JOIN (VALUES (-9223372036::bigint, 9223372036::bigint)) AS loki(min_loki_epoch, max_loki_epoch)
     )
-    SELECT CASE WHEN valid_dedup THEN least(window_start, first_epoch::bigint) ELSE window_start END,
-           CASE WHEN valid_dedup THEN greatest(window_start, last_epoch::bigint) + duration_sec
-                ELSE window_start + CASE WHEN duration_sec <= max_epoch - window_start THEN duration_sec
-                                         ELSE least(300, max_epoch - window_start) END END
-    FROM bounds;
+    SELECT CASE WHEN supported THEN range_start::bigint END,
+           CASE WHEN supported THEN range_end::bigint END
+    FROM checked;
 $$;
