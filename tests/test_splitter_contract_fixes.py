@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -134,3 +135,53 @@ def test_apply_clean_train_handles_nullable_boolean_with_na():
 
     cleaned = splitter._apply_clean_train(train_df)
     assert cleaned["win"].tolist() == [base_ts]
+
+
+@pytest.mark.parametrize(
+    "bad_gap",
+    [
+        59,
+        59.9,
+        0,
+        -10,
+        True,
+        False,
+        np.bool_(True),
+        None,
+        "60",
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        1e308,
+        10**400,
+        60 + 0j,
+    ],
+)
+def test_buffer_gap_mins_rejects_invalid_and_below_minimum(bad_gap):
+    with pytest.raises(ValueError):
+        TimeSeriesDataSplitter(buffer_gap_mins=bad_gap)
+
+
+@pytest.mark.parametrize(
+    "valid_gap, expected_seconds",
+    [
+        (60, 3600.0),
+        (60.5, 3630.0),
+        (90, 5400.0),
+        (np.int8(60), 3600.0),
+    ],
+)
+def test_buffer_gap_mins_accepts_valid_values(valid_gap, expected_seconds):
+    splitter = TimeSeriesDataSplitter(buffer_gap_mins=valid_gap)
+    assert splitter.buffer_gap_seconds == pytest.approx(expected_seconds)
+
+
+@pytest.mark.parametrize("raw_value", ["30", "null", "true"])
+def test_from_yaml_rejects_buffer_gap_below_60_and_null(tmp_path, raw_value):
+    cfg_path = tmp_path / "experiment.yaml"
+    cfg_path.write_text(
+        f"leakage_prevention:\n  buffer_gap_mins: {raw_value}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        TimeSeriesDataSplitter.from_yaml(str(cfg_path))
