@@ -28,4 +28,4 @@ httpx>=0.27,<1
 pydantic>=2,<3
 
 # 6. Automated Test Suite (T4-T6, K5-K10, P1-P4, H9-H10)
-pytest>=8.0,<10
+pytest>=9.2.0,<10
