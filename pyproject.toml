@@ -1,0 +1,22 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [
+    ".ai-sync",
+    ".codex",
+    ".git",
+    "data",
+    "graphify-out",
+    "reports",
+    "scripts/freeze_and_test.py",
+]
+
+[tool.ruff.lint]
+# Balanced gate: catch syntax errors, undefined names, and severe runtime bugs
+# without forcing reformatting across existing team modules.
+select = ["E9", "F63", "F7", "F82"]
