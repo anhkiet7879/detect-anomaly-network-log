@@ -3,7 +3,7 @@ h7_if_experiment.py — [H7] Chọn tham số và đánh giá Isolation Forest t
 
 Quy trình cho MỖI fold do splitter (K1) sinh ra — chống rò rỉ:
   1. Chọn tham số (tuning) CHỈ trong khoảng Train của fold:
-     80% đầu khoảng Train  -> sub-train (lọc sạch y==1, giống clean_train_only)
+     80% đầu khoảng Train  -> sub-train (lọc sạch y==1 HOẶC cột gt_* báo alert, giống clean_train_only)
      buffer_gap            -> bỏ
      phần còn lại          -> validation (GIỮ alert để đo F1)
      Lưới: n_estimators x score_quantile. Chọn F1 cao nhất trên validation (hòa -> quantile cao hơn, ít báo nhầm).
@@ -13,7 +13,9 @@ Quy trình cho MỖI fold do splitter (K1) sinh ra — chống rò rỉ:
   5. Phân tích bổ trợ: IF bắt được cửa sổ alert nào mà Rule_FATAL bỏ sót (theo loại alert BGL).
 
 Chạy (từ gốc repo):  python scripts/h7_if_experiment.py
-Tuỳ chọn:            --scenarios holdout_70_30 rolling_cv   --save-model (lưu models/bgl/ từ fold holdout_70_30)
+Tuỳ chọn:            --scenarios holdout_70_30 rolling_cv
+                     --save-model  (lưu IF_default = cấu hình chốt detection.yaml vào models/bgl/, fold holdout_70_30)
+                     --save-tuned  (lưu thêm IF_tuned để tham khảo vào models/bgl_tuned/, KHÔNG dùng cho pipeline)
 Đầu ra:              reports/h7/*.csv + reports/h7/h7_summary.md
 Lưu ý: nhãn y chỉ dùng để chấm điểm, KHÔNG BAO GIỜ là đặc trưng.
 """
@@ -45,6 +47,7 @@ WIN = 300
 GRID_N_EST = [100, 200]
 GRID_Q = [0.90, 0.925, 0.95, 0.975, 0.99, 0.995]
 TUNE_SUBTRAIN_RATIO = 0.8
+TUNE_MIN_NONEMPTY = 50  # = min_train_rows mặc định của IsolationForestModel
 
 
 def metrics(y: np.ndarray, p: np.ndarray) -> Dict[str, float]:
@@ -72,15 +75,27 @@ def episode_recall(ts: np.ndarray, p: np.ndarray, eps: Optional[pd.DataFrame], t
     return hit, len(e)
 
 
+def clean_mask(df: pd.DataFrame) -> np.ndarray:
+    """True = cửa sổ sạch. Đồng bộ clean_train_only của splitter: loại nếu y == 1 HOẶC
+    bất kỳ cột nhãn gốc nào báo alert (gt_is_alert == 1, gt_alert_lines > 0). NaN nhãn -> coi là bẩn."""
+    bad = np.zeros(len(df), dtype=bool)
+    for col in ("y", "gt_is_alert", "gt_alert_lines"):
+        if col in df.columns:
+            v = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float)
+            bad |= ~np.isfinite(v) | (v > 0)
+    return ~bad
+
+
 def tune(raw_train: pd.DataFrame, feats: List[str], gap_sec: float, seed: int) -> Tuple[Dict, List[Dict]]:
     ts = raw_train["ts_epoch"].to_numpy(float)
     t0, t1 = ts.min(), ts.max()
     cut = t0 + TUNE_SUBTRAIN_RATIO * (t1 - t0)
-    sub = raw_train[(ts <= cut) & (raw_train["y"].to_numpy() == 0)]
+    sub = raw_train[(ts <= cut) & clean_mask(raw_train)]
     val = raw_train[ts >= cut + gap_sec]
     rows: List[Dict] = []
     best = {"n_estimators": 100, "score_quantile": 0.99, "F1_val": -1.0, "tuned": False}
-    if val["y"].sum() == 0 or len(sub) == 0:
+    # Fold ngắn: không đủ cửa sổ có log để học -> giữ tham số mặc định thay vì crash
+    if val["y"].sum() == 0 or int((sub["f_n_logs"] > 0).sum()) < TUNE_MIN_NONEMPTY:
         return best, rows
     yv = val["y"].to_numpy(int)
     for n_est in GRID_N_EST:
@@ -90,7 +105,7 @@ def tune(raw_train: pd.DataFrame, feats: List[str], gap_sec: float, seed: int) -
         empty = val["f_n_logs"].to_numpy() <= 0
         for q in GRID_Q:
             thr = float(np.quantile(sub_scores, q))
-            p = ((val_scores >= thr) & ~empty).astype(int)
+            p = ((val_scores > thr) & ~empty).astype(int)  # cùng tie policy với IsolationForestModel.predict
             mm = metrics(yv, p)
             rows.append({"n_estimators": n_est, "score_quantile": q, **{f"{k}_val": v for k, v in mm.items()}})
             key = (mm["F1"], q)
@@ -102,7 +117,10 @@ def tune(raw_train: pd.DataFrame, feats: List[str], gap_sec: float, seed: int) -
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenarios", nargs="*", default=None)
-    ap.add_argument("--save-model", action="store_true")
+    ap.add_argument("--save-model", action="store_true",
+                    help="Lưu IF_default (cấu hình chốt detection.yaml) vào models/bgl/")
+    ap.add_argument("--save-tuned", action="store_true",
+                    help="Lưu IF_tuned vào models/bgl_tuned/ (chỉ tham khảo)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(EXP_CFG, encoding="utf-8"))
@@ -140,7 +158,8 @@ def main() -> None:
             if_tuned = IsolationForestModel.from_config(
                 feats, n_estimators=best["n_estimators"], score_quantile=best["score_quantile"]).fit(tr)
             preds["IF_tuned"] = if_tuned.predict(te)[0]
-            preds["Rule_FATAL_OR_IF"] = np.maximum(preds["Rule_FATAL"], preds["IF_tuned"])
+            preds["Rule_FATAL_OR_IF_default"] = np.maximum(preds["Rule_FATAL"], preds["IF_default"])
+            preds["Rule_FATAL_OR_IF_tuned"] = np.maximum(preds["Rule_FATAL"], preds["IF_tuned"])
 
             for name, p in preds.items():
                 hit, n_ep = episode_recall(ts, p, eps, t0, t1)
@@ -149,8 +168,13 @@ def main() -> None:
                                   **metrics(y, p), "episodes_hit": hit, "episodes_test": n_ep,
                                   "Episode_Recall": hit / n_ep if n_ep else np.nan})
 
+            only_def = (preds["IF_default"] == 1) & (preds["Rule_FATAL"] == 0)
             only_if = (preds["IF_tuned"] == 1) & (preds["Rule_FATAL"] == 0)
-            overlap_rows.append({**base, "IF_TP": int(((preds["IF_tuned"] == 1) & (y == 1)).sum()),
+            overlap_rows.append({**base,
+                                 "IFdef_TP": int(((preds["IF_default"] == 1) & (y == 1)).sum()),
+                                 "IFdef_TP_not_Rule": int((only_def & (y == 1)).sum()),
+                                 "IFdef_FP_not_Rule": int((only_def & (y == 0)).sum()),
+                                 "IF_TP": int(((preds["IF_tuned"] == 1) & (y == 1)).sum()),
                                  "IF_TP_not_Rule": int((only_if & (y == 1)).sum()),
                                  "IF_FP_not_Rule": int((only_if & (y == 0)).sum()),
                                  "Rule_FN": int(((preds["Rule_FATAL"] == 0) & (y == 1)).sum())})
@@ -159,8 +183,11 @@ def main() -> None:
                     missed_by_rule[t] += 1
 
             if args.save_model and sc == "holdout_70_30":
-                out = if_tuned.save(os.path.join(ROOT, "models", "bgl"))
-                print("Đã lưu mô hình:", out)
+                out = if_def.save(os.path.join(ROOT, "models", "bgl"))
+                print("Đã lưu IF_default (cấu hình chốt):", out)
+            if args.save_tuned and sc == "holdout_70_30":
+                out = if_tuned.save(os.path.join(ROOT, "models", "bgl_tuned"))
+                print("Đã lưu IF_tuned (tham khảo):", out)
             print(f"[{time.time()-t_start:6.1f}s] {sc} fold {fold.fold_idx}: chọn n={best['n_estimators']} q={best['score_quantile']} (F1 val {best['F1_val']:.3f})")
 
     folds = pd.DataFrame(fold_rows)
@@ -183,12 +210,18 @@ def main() -> None:
                 s = r[f"{c}_std"]
                 return f"{r[f'{c}_mean']:.3f}" + ("" if pd.isna(s) else f" ± {s:.3f}")
             f.write(f"| {r['scenario']} | {r['detector']} | {ms('Precision')} | {ms('Recall')} | {ms('F1')} | {ms('FPR')} | {ms('Episode_Recall')} | {r['FP_mean']:.0f} |\n")
-        f.write("\n## IF bổ sung cho Rule_FATAL (IF_tuned)\n\n")
-        f.write(f"Tổng qua mọi fold: IF bắt {int(ov['IF_TP'].sum())} cửa sổ alert, trong đó {int(ov['IF_TP_not_Rule'].sum())} "
+        f.write("Gắn cờ khi điểm > ngưỡng (bất đẳng thức chặt). `Rule_FATAL_OR_IF_default` dùng cấu hình chốt (q = 0,99); "
+                "`Rule_FATAL_OR_IF_tuned` dùng tham số chọn trên validation (chỉ tham khảo).\n")
+        f.write("\n## IF bổ sung cho Rule_FATAL\n\n")
+        f.write(f"IF_default (q = 0,99, cấu hình chốt): bắt {int(ov['IFdef_TP'].sum())} cửa sổ alert, trong đó "
+                f"{int(ov['IFdef_TP_not_Rule'].sum())} cửa sổ Rule_FATAL bỏ sót; {int(ov['IFdef_FP_not_Rule'].sum())} "
+                "cửa sổ báo nhầm mà Rule không báo.\n\n")
+        f.write("IF_tuned: ")
+        f.write(f"tổng qua mọi fold IF bắt {int(ov['IF_TP'].sum())} cửa sổ alert, trong đó {int(ov['IF_TP_not_Rule'].sum())} "
                 f"cửa sổ Rule_FATAL bỏ sót (Rule bỏ sót tổng {int(ov['Rule_FN'].sum())}); đổi lại {int(ov['IF_FP_not_Rule'].sum())} "
                 "cửa sổ báo nhầm mà Rule không báo.\n\n")
         if missed_by_rule:
-            f.write("Loại alert trong các cửa sổ IF bắt mà Rule bỏ sót: " +
+            f.write("Loại alert trong các cửa sổ IF_tuned bắt mà Rule bỏ sót: " +
                     ", ".join(f"{k} ({v})" for k, v in missed_by_rule.most_common(10)) + "\n")
         f.write("\n## Quyết định cấu hình (chốt 15/12/2026)\n\n"
                 "Giữ `score_quantile: 0.99` trong `config/detection.yaml` (tương ứng IF_default). "

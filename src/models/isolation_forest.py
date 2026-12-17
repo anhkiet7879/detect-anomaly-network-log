@@ -41,7 +41,7 @@ DEFAULT_EXPERIMENT_CONFIG = os.path.join(PROJECT_ROOT, "config", "experiment.yam
 
 MODEL_FILE = "isolation_forest.joblib"
 MANIFEST_FILE = "manifest.json"
-FORBIDDEN_PREFIXES = ("gt_",)
+FORBIDDEN_PREFIXES = ("gt_", "ts_")
 FORBIDDEN_NAMES = frozenset({"y", "label", "is_anomaly", "ts_epoch", "ts_utc", "source"})
 
 
@@ -149,31 +149,44 @@ class IsolationForestModel:
         return self.model_ is not None and self.threshold_ is not None
 
     # ------------------------------------------------------------------ dữ liệu
-    def _matrix(self, df: pd.DataFrame) -> np.ndarray:
+    @staticmethod
+    def _to_finite(df: pd.DataFrame, cols: Sequence[str], stage: str) -> np.ndarray:
+        """Ép kiểu số; chuỗi không phải số, NaN, +/-Inf -> ValueError (không âm thầm coi là 0/rỗng)."""
+        X = df[list(cols)].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+        if not np.isfinite(X).all():
+            bad = [c for i, c in enumerate(cols) if not np.isfinite(X[:, i]).all()]
+            raise ValueError(f"{stage} chứa NaN/Inf hoặc giá trị không phải số ở cột: {bad}")
+        return X
+
+    def _prepare(self, df: pd.DataFrame, stage: str) -> Tuple[np.ndarray, np.ndarray]:
+        """Kiểm tra dữ liệu TRƯỚC mọi bước lọc (đồng bộ _validate_dataframe của runner #95).
+
+        - Thiếu cột đặc trưng -> KeyError, kể cả khi df rỗng hoặc toàn cửa sổ rỗng.
+        - NaN/Inf/không phải số ở MỌI dòng (kể cả dòng f_n_logs == 0) -> ValueError.
+        - Cột empty_col (khi skip_empty và cột tồn tại) cũng phải hữu hạn.
+        Trả (X_log1p cho toàn bộ dòng, mask cửa sổ rỗng).
+        """
         missing = [c for c in self.features if c not in df.columns]
         if missing:
             raise KeyError(f"Thiếu cột đặc trưng: {missing}")
-        X = df[self.features].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
-        if not np.isfinite(X).all():
-            raise ValueError("Đặc trưng chứa NaN/Inf hoặc giá trị không phải số")
-        return _log_space(X)
-
-    def _empty_mask(self, df: pd.DataFrame) -> np.ndarray:
-        if not self.skip_empty or self.empty_col not in df.columns:
-            return np.zeros(len(df), dtype=bool)
-        return pd.to_numeric(df[self.empty_col], errors="coerce").fillna(0).to_numpy() <= 0
+        X = self._to_finite(df, self.features, stage)
+        empty = np.zeros(len(df), dtype=bool)
+        if self.skip_empty and self.empty_col in df.columns:
+            n_logs = self._to_finite(df, [self.empty_col], stage)[:, 0]
+            empty = n_logs <= 0
+        return _log_space(X), empty
 
     # ------------------------------------------------------------------ học / chấm
     def fit(self, train_df: pd.DataFrame) -> "IsolationForestModel":
         """Học trên tập Train ĐÃ LỌC SẠCH (splitter clean_train_only). Reset trạng thái cũ."""
         self._reset()
-        empty = self._empty_mask(train_df)
+        X_all, empty = self._prepare(train_df, "train_df")
         fit_df = train_df.loc[~empty]
         if len(fit_df) < self.min_train_rows:
             raise ValueError(
                 f"Chỉ có {len(fit_df)} cửa sổ có log để học (cần >= {self.min_train_rows})"
             )
-        X = self._matrix(fit_df)
+        X = X_all[~empty]
         model = IsolationForest(
             n_estimators=self.n_estimators,
             contamination=self.contamination,
@@ -197,23 +210,29 @@ class IsolationForestModel:
             self.train_range_ = (float(ts.min()), float(ts.max()))
         return self
 
-    def score(self, df: pd.DataFrame) -> np.ndarray:
-        """Điểm bất thường (cao = lạ). Cửa sổ rỗng = 0.0 khi skip_empty."""
+    def _score_with_mask(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
         if not self.is_fitted:
             raise RuntimeError("Mô hình chưa được fit/nạp")
+        X, empty = self._prepare(df, "df")  # kiểm tra cả khi df rỗng
         scores = np.zeros(len(df), dtype=float)
-        if len(df) == 0:
-            return scores
-        empty = self._empty_mask(df)
         if (~empty).any():
-            scores[~empty] = -self.model_.score_samples(self._matrix(df.loc[~empty]))
-        return scores
+            scores[~empty] = -self.model_.score_samples(X[~empty])
+        return scores, empty
+
+    def score(self, df: pd.DataFrame) -> np.ndarray:
+        """Điểm bất thường (cao = lạ). Cửa sổ rỗng = 0.0 khi skip_empty."""
+        return self._score_with_mask(df)[0]
 
     def predict(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
-        """Trả (y_pred, score) giống BaseDetector của runner. y_pred = score >= ngưỡng, rỗng luôn 0."""
-        scores = self.score(df)
-        y_pred = (scores >= self.threshold_).astype(int)
-        y_pred[self._empty_mask(df)] = 0
+        """Trả (y_pred, score) giống BaseDetector của runner.
+
+        y_pred = score > ngưỡng (bất đẳng thức CHẶT, khớp quy ước sklearn decision_function < 0):
+        nếu Train toàn cửa sổ giống hệt nhau thì ngưỡng = điểm chung đó và cửa sổ bình thường
+        giống hệt KHÔNG bị gắn cờ. Cửa sổ rỗng luôn 0.
+        """
+        scores, empty = self._score_with_mask(df)
+        y_pred = (scores > self.threshold_).astype(int)
+        y_pred[empty] = 0
         return y_pred, scores
 
     # ------------------------------------------------------------------ lưu / nạp
@@ -237,12 +256,26 @@ class IsolationForestModel:
         }
 
     def save(self, out_dir: str) -> Dict[str, str]:
+        """Lưu model + manifest. Kiểm tra is_fitted TRƯỚC khi chạm đĩa; ghi file tạm rồi os.replace
+        để lỗi giữa chừng không làm hỏng artifact cũ."""
+        manifest_data = self.manifest()  # RuntimeError nếu chưa fit -> chưa ghi gì
         os.makedirs(out_dir, exist_ok=True)
         model_path = os.path.join(out_dir, MODEL_FILE)
         manifest_path = os.path.join(out_dir, MANIFEST_FILE)
-        joblib.dump(self.model_, model_path)
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(self.manifest(), f, ensure_ascii=False, indent=2)
+        tmp_model, tmp_manifest = model_path + ".tmp", manifest_path + ".tmp"
+        try:
+            joblib.dump(self.model_, tmp_model)
+            with open(tmp_manifest, "w", encoding="utf-8") as f:
+                json.dump(manifest_data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_model, model_path)
+            os.replace(tmp_manifest, manifest_path)
+        finally:
+            for t in (tmp_model, tmp_manifest):
+                if os.path.exists(t):
+                    try:
+                        os.remove(t)
+                    except OSError:
+                        pass
         return {"model": model_path, "manifest": manifest_path}
 
     @classmethod
