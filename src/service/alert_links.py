@@ -2,37 +2,69 @@
 
 Hàm thuần Python, không gọi mạng: API chỉ trả câu LogQL + khoảng thời gian,
 kỹ sư tự mở trong Grafana Explore để xem log quanh cảnh báo.
+
+Cách tính khoảng thời gian ĐỒNG BỘ với hàm SQL `public.alert_loki_bounds`
+(database/init.sql, PR #103) mà dashboard P6/P7 dùng, để API và Grafana mở cùng một khoảng log.
 """
 
+import math
 import re
-from datetime import datetime, timezone
-from typing import Any, Dict, Mapping
+from datetime import datetime, timedelta, timezone
+from numbers import Real
+from typing import Any, Dict, Mapping, Optional
 
 DEFAULT_WINDOW_SEC = 300
 # Nhãn Loki đẩy ở H9 chỉ gồm chữ, số, gạch dưới/gạch ngang; giá trị khác bị từ chối
 # để chuỗi LogQL trả về không bị chèn thêm điều kiện.
 SAFE_LABEL_VALUE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
+# Mốc giây biểu diễn được bằng datetime UTC (0001-01-01T00:00:00Z .. 9999-12-31T23:59:59Z).
+MIN_UTC_EPOCH = -62_135_596_800
+MAX_UTC_EPOCH = 253_402_300_799
+# Loki 2.9.2 đọc start/end dạng nanosecond int64 -> giây nguyên phải nằm trong khoảng này
+# (khoảng 1677-09-21 .. 2262-04-11).
+MIN_LOKI_EPOCH = -9_223_372_036
+MAX_LOKI_EPOCH = 9_223_372_036
+
+_EPOCH0 = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
 
 def _iso_utc(epoch: int) -> str:
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Không dùng datetime.fromtimestamp: trên Windows nó ném OSError với mốc âm/rất lớn
+    # (lỗi HTTP 500 Phước báo). Cộng timedelta cho kết quả như nhau trên mọi hệ điều hành.
+    return (_EPOCH0 + timedelta(seconds=epoch)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _as_int(value: Any) -> int | None:
-    if isinstance(value, bool):
+def _whole_seconds(value: Any) -> Optional[int]:
+    """Số giây NGUYÊN hoặc None. Giống `jsonb_typeof = 'number' AND x = trunc(x)` bên SQL:
+    bool, chuỗi, NaN/Inf và số có phần thập phân (300.5) đều coi là không hợp lệ,
+    KHÔNG cắt phần thập phân như bản cũ."""
+    if isinstance(value, bool) or not isinstance(value, Real):
         return None
-    if isinstance(value, (int, float)):
+    if isinstance(value, int):
         return int(value)
-    return None
+    as_float = float(value)
+    if not math.isfinite(as_float) or not as_float.is_integer():
+        return None
+    return int(as_float)
+
+
+def _in_range(value: Optional[int], low: int, high: int) -> bool:
+    return value is not None and low <= value <= high
 
 
 def build_loki_query(alert: Mapping[str, Any]) -> Dict[str, Any]:
     """Trả {logql, start, end, start_epoch, end_epoch} cho alert.
 
-    Khoảng thời gian (start gồm, end không gồm):
-    - Alert đã gộp (evidence.deduplication): từ first_ts_epoch tới last_ts_epoch + độ dài cửa sổ.
-    - Alert một cửa sổ: [evidence.window.ts_epoch, + duration_sec).
-    - Thiếu evidence: dùng ts_epoch của alert và cửa sổ mặc định 300 s.
+    Khoảng thời gian [start, end) — cùng quy tắc với `alert_loki_bounds`:
+    - Đầu cửa sổ đại diện: evidence.window.ts_epoch nếu là giây nguyên trong khoảng UTC,
+      nếu không thì alerts.ts_epoch (cũng phải hợp lệ).
+    - Độ dài cửa sổ: evidence.window.duration_sec nếu là giây nguyên >= 1, nếu không 300 s.
+    - Dedup hợp lệ (first/last nguyên, first <= last, trong khoảng UTC): bao cả cửa sổ đại diện
+      lẫn toàn bộ sự cố: [min(window, first), max(window, last) + duration).
+    - Khoảng phải nằm trong giới hạn nanosecond int64 của Loki.
+    Không tạo được khoảng hợp lệ -> ValueError; API bắt lỗi và trả loki_query = null,
+    alert vẫn hiển thị bình thường (không HTTP 500).
     """
     source = str(alert.get("source") or "")
     if not SAFE_LABEL_VALUE.match(source):
@@ -42,20 +74,31 @@ def build_loki_query(alert: Mapping[str, Any]) -> Dict[str, Any]:
     window = evidence.get("window") if isinstance(evidence.get("window"), Mapping) else {}
     dedup = evidence.get("deduplication") if isinstance(evidence.get("deduplication"), Mapping) else {}
 
-    window_sec = _as_int(window.get("duration_sec"))
-    if window_sec is None or window_sec <= 0:
-        window_sec = DEFAULT_WINDOW_SEC
+    window_start = _whole_seconds(window.get("ts_epoch"))
+    if not _in_range(window_start, MIN_UTC_EPOCH, MAX_UTC_EPOCH):
+        window_start = _whole_seconds(alert.get("ts_epoch"))
+        if not _in_range(window_start, MIN_UTC_EPOCH, MAX_UTC_EPOCH):
+            raise ValueError("Không có mốc thời gian hợp lệ cho alert")
 
-    start = _as_int(window.get("ts_epoch"))
-    if start is None:
-        start = int(alert["ts_epoch"])
-    end = start + window_sec
+    duration = _whole_seconds(window.get("duration_sec"))
+    if not _in_range(duration, 1, MAX_UTC_EPOCH - MIN_UTC_EPOCH):
+        duration = DEFAULT_WINDOW_SEC
 
-    first = _as_int(dedup.get("first_ts_epoch"))
-    last = _as_int(dedup.get("last_ts_epoch"))
-    if first is not None and last is not None and last >= first:
-        start = min(start, first)
-        end = max(end, last + window_sec)
+    first = _whole_seconds(dedup.get("first_ts_epoch"))
+    last = _whole_seconds(dedup.get("last_ts_epoch"))
+    if _in_range(first, MIN_UTC_EPOCH, MAX_UTC_EPOCH) and _in_range(last, first, MAX_UTC_EPOCH):
+        start = min(window_start, first)
+        end = max(window_start, last) + duration
+    else:
+        start = window_start
+        end = window_start + duration
+
+    if not (
+        _in_range(start, MIN_LOKI_EPOCH, MAX_LOKI_EPOCH)
+        and _in_range(end, MIN_LOKI_EPOCH, MAX_LOKI_EPOCH)
+        and start < end
+    ):
+        raise ValueError(f"Khoảng [{start}, {end}) vượt giới hạn truy vấn của Loki")
 
     return {
         "logql": f'{{source="{source}"}}',

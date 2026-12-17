@@ -80,7 +80,8 @@ def _to_detail(row: dict, playbooks: PlaybookProvider) -> AlertDetail:
     playbook = playbooks.get(playbook_id) if playbook_id else None
     try:
         loki_query = build_loki_query(row)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, OverflowError, OSError):
+        # Dữ liệu thời gian không dựng được khoảng Loki hợp lệ: vẫn trả alert, chỉ bỏ link log.
         loki_query = None
     return AlertDetail(**row, playbook=playbook, loki_query=loki_query)
 
