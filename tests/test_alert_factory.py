@@ -243,3 +243,142 @@ def test_helpers_epoch_and_dedup_key():
     )
     assert rec.source == "openssh"
     assert rec.severity == "HIGH"
+
+
+@pytest.mark.parametrize(
+    ("detector", "alert_type", "score", "threshold", "expected_cmp", "forbidden_cmp"),
+    [
+        ("Rule_FATAL", "RULE_FATAL_LOG", 1.0, 1.0, "(1.00 >= 1.00)", "(1.00 > 1.00)"),
+        ("Rule_NewTemplate", "NEW_TEMPLATE", 1.0, 1.0, "(1.00 >= 1.00)", "(1.00 > 1.00)"),
+        ("Rule_RareTemplate", "RARE_TEMPLATE_BURST", 10.0, 10.0, "(10.00 >= 10.00)", "(10.00 > 10.00)"),
+        ("Rule_ERROR", "RULE_ERROR_SPIKE", 50.0, 50.0, "(50.00 >= 50.00)", "(50.00 > 50.00)"),
+        ("Isolation_Forest", "IF_MULTIVARIATE", 0.634, 0.634, "(0.63 >= 0.63)", "(0.63 > 0.63)"),
+    ],
+)
+def test_title_uses_gte_operator_at_threshold_for_rules_and_if(
+    factory, detector, alert_type, score, threshold, expected_cmp, forbidden_cmp
+):
+    alert = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector=detector,
+        alert_type=alert_type,
+        score=score,
+        threshold=threshold,
+    )
+    assert expected_cmp in alert.title
+    assert forbidden_cmp not in alert.title
+    assert alert.title.endswith(")")
+
+
+def test_title_uses_gte_operator_above_threshold_and_from_predictions(factory):
+    above = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector="Rule_FATAL",
+        alert_type="RULE_FATAL_LOG",
+        score=5.0,
+        threshold=1.0,
+    )
+    assert "(5.00 >= 1.00)" in above.title
+
+    for detector, alert_type, threshold, feat_col in [
+        ("Rule_FATAL", "RULE_FATAL_LOG", 1.0, "f_sev_FATAL"),
+        ("Rule_NewTemplate", "NEW_TEMPLATE", 1.0, "f_n_new_tpl_lines"),
+        ("Rule_RareTemplate", "RARE_TEMPLATE_BURST", 10.0, "f_n_rare_tpl_lines"),
+    ]:
+        df = pd.DataFrame(
+            {
+                "ts_epoch": [1118765100],
+                "f_n_logs": [20],
+                "f_n_nodes": [1],
+                feat_col: [int(threshold)],
+            }
+        )
+        alerts = factory.from_detector_predictions(
+            windows_df=df,
+            y_pred=[1],
+            scores=[threshold],
+            detector=detector,
+            alert_type=alert_type,
+            threshold=threshold,
+        )
+        assert len(alerts) == 1
+        assert f"({threshold:.2f} >= {threshold:.2f})" in alerts[0].title
+
+
+def test_title_operator_for_zscore_strict_and_rounded_tie(factory):
+    strict = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector="ZScore_LogVolume",
+        alert_type="ZSCORE_LOG_VOLUME",
+        score=6.4,
+        threshold=3.0,
+    )
+    assert "(6.40 > 3.00)" in strict.title
+
+    rounded_tie = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector="ZScore_LogVolume",
+        alert_type="ZSCORE_LOG_VOLUME",
+        score=3.004,
+        threshold=3.001,
+    )
+    assert "(3.00 >= 3.00)" in rounded_tie.title
+    assert "(3.00 > 3.00)" not in rounded_tie.title
+
+
+def test_dedup_peak_score_update_preserves_gte_title(factory):
+    from src.alert.dedup import AlertDeduplicator
+
+    a1 = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector="Rule_FATAL",
+        alert_type="RULE_FATAL_LOG",
+        score=1.0,
+        threshold=1.0,
+        features={"f_n_logs": 1, "f_sev_FATAL": 1},
+    )
+    a2 = factory.create_alert(
+        ts_epoch=1118765400,
+        source="bgl",
+        detector="Rule_FATAL",
+        alert_type="RULE_FATAL_LOG",
+        score=5.0,
+        threshold=1.0,
+        features={"f_n_logs": 5, "f_sev_FATAL": 5},
+    )
+    incidents = AlertDeduplicator(window_mins=15).deduplicate([a1, a2])
+    assert len(incidents) == 1
+    assert "(5.00 >= 1.00)" in incidents[0].title
+    assert "[peak=" not in incidents[0].title
+
+
+@pytest.mark.parametrize(
+    ("detector", "alert_type", "score", "threshold", "expected_cmp", "forbidden_cmp"),
+    [
+        ("Rule_NewTemplate", "NEW_TEMPLATE", 3.0, 1.0, "(3.00 >= 1.00)", "(3.00 > 1.00)"),
+        ("Rule_RareTemplate", "RARE_TEMPLATE_BURST", 25.0, 10.0, "(25.00 >= 10.00)", "(25.00 > 10.00)"),
+        ("Isolation_Forest", "IF_MULTIVARIATE", 0.892, 0.634, "(0.89 >= 0.63)", "(0.89 > 0.63)"),
+        ("Isolation_Forest", "IF_TEMPLATE_DRIFT", 0.78, 0.63, "(0.78 >= 0.63)", "(0.78 > 0.63)"),
+    ],
+)
+def test_title_uses_gte_operator_above_threshold_for_gte_types(
+    factory, detector, alert_type, score, threshold, expected_cmp, forbidden_cmp
+):
+    alert = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector=detector,
+        alert_type=alert_type,
+        score=score,
+        threshold=threshold,
+    )
+    assert expected_cmp in alert.title
+    assert forbidden_cmp not in alert.title
+    assert alert.title.endswith(")")
+
+

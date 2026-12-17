@@ -78,6 +78,18 @@ ALERT_TYPE_LABELS: Dict[str, str] = {
     "IF_TEMPLATE_DRIFT": "Dịch chuyển phân bố mẫu log (IF)",
 }
 
+# Nhóm alert_type dùng điều kiện so sánh ngưỡng bao gồm (>=)
+GTE_THRESHOLD_ALERT_TYPES = frozenset(
+    {
+        "RULE_FATAL_LOG",
+        "RULE_ERROR_SPIKE",
+        "NEW_TEMPLATE",
+        "RARE_TEMPLATE_BURST",
+        "IF_MULTIVARIATE",
+        "IF_TEMPLATE_DRIFT",
+    }
+)
+
 # Các đặc trưng cửa sổ cốt lõi được trích vào evidence["features"]
 SNAPSHOT_FEATURE_KEYS: Tuple[str, ...] = (
     "f_n_logs",
@@ -399,9 +411,20 @@ class AlertFactory:
         threshold: float,
     ) -> str:
         hhmm = ts_utc[11:16] if len(ts_utc) >= 16 else ts_utc
-        label = ALERT_TYPE_LABELS.get(alert_type, alert_type)
+        atype_norm = str(alert_type).strip().upper()
+        label = ALERT_TYPE_LABELS.get(atype_norm, alert_type)
         src_upper = source.upper()
-        title = f"[{severity}] {src_upper} {hhmm} — {label} ({score:.2f} > {threshold:.2f})"
+        score_str = f"{score:.2f}"
+        threshold_str = f"{threshold:.2f}"
+        if (
+            atype_norm in GTE_THRESHOLD_ALERT_TYPES
+            or atype_norm.startswith("RULE_")
+            or (score >= threshold and score_str == threshold_str)
+        ):
+            op = ">="
+        else:
+            op = ">"
+        title = f"[{severity}] {src_upper} {hhmm} — {label} ({score_str} {op} {threshold_str})"
         return title[:120]
 
     def _build_description(
