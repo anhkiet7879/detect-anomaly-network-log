@@ -1,0 +1,31 @@
+# ==============================================================================
+# N3.10 — Network Log Anomaly Detection (HKDN UTH - VNPT NET)
+# Version: 1.0.0 (Shared team + QA/Testing environment: Python 3.10 - 3.14)
+# Install: python -m pip install -r requirements.txt
+# ==============================================================================
+
+# 1. Core Data Processing & Parquet I/O (H1-H6, K1)
+numpy>=1.26,<3
+pandas>=2.0,<4
+pyarrow>=14.0,<30
+
+# 2. Configuration & Dynamic Log Template Mining (H3-H4, K1, K5-K7)
+PyYAML>=6.0,<7
+drain3>=0.9.11,<1.0
+
+# 3. Anomaly Detection Models & Evaluation Metrics (P1-P4, H7-H8, K1, T2-T3)
+scikit-learn>=1.4,<2
+
+# 4. Loki HTTP Client & PostgreSQL Driver (H9, P5-P7)
+requests>=2.31,<3
+psycopg[binary]>=3.1,<4
+
+# 5. FastAPI Backend Service & API TestClient Runtime (H10-H11, T5)
+fastapi>=0.110,<1
+uvicorn[standard]>=0.27,<1
+python-multipart>=0.0.9,<1
+httpx>=0.27,<1
+pydantic>=2,<3
+
+# 6. Automated Test Suite (T4-T6, K5-K10, P1-P4, H9-H10)
+pytest>=8.0,<10
