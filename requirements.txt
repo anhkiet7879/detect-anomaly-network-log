@@ -7,7 +7,7 @@
 # 1. Core Data Processing & Parquet I/O (H1-H6, K1)
 numpy>=1.26,<3
 pandas>=2.0,<4
-pyarrow>=14.0,<30
+pyarrow>=26.0.1,<30
 
 # 2. Configuration & Dynamic Log Template Mining (H3-H4, K1, K5-K7)
 PyYAML>=6.0,<7
