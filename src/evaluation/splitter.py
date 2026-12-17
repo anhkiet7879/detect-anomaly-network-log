@@ -62,10 +62,13 @@ class SplitFold:
     buffer_gap_seconds: float = 3600.0
 
 
+MIN_BUFFER_GAP_MINS = 60
+
+
 class TimeSeriesDataSplitter:
     def __init__(
         self,
-        buffer_gap_mins: int = 60,
+        buffer_gap_mins: Union[int, float] = 60,
         clean_train_only: bool = True,
         timestamp_col: str = "win",
         anomaly_col: str = "y",
@@ -74,14 +77,27 @@ class TimeSeriesDataSplitter:
     ):
         """
         Khởi tạo TimeSeriesDataSplitter
-        :param buffer_gap_mins: Khoảng cách đệm an toàn giữa Train và Test (phút)
+        :param buffer_gap_mins: Khoảng cách đệm an toàn giữa Train và Test (phút, tối thiểu 60)
         :param clean_train_only: Nếu True, lọc sạch nhãn bất thường khỏi train_df
         :param timestamp_col: Cột mốc thời gian (epoch giây hoặc datetime)
         :param anomaly_col: Cột nhãn bất thường (0: bình thường, 1: bất thường)
         :param episodes_df: DataFrame danh sách episode (nếu chia theo episode)
         :param window_duration_sec: Độ dài cửa sổ (giây) dùng khi lọc log thô sạch theo cửa sổ
         """
-        self.buffer_gap_seconds = buffer_gap_mins * 60
+        if isinstance(buffer_gap_mins, (bool, np.bool_)) or not isinstance(
+            buffer_gap_mins, (int, float, np.integer, np.floating)
+        ):
+            raise ValueError("buffer_gap_mins phải là số thực hữu hạn >= 60.")
+        try:
+            buffer_gap_mins_val = float(buffer_gap_mins)
+            buffer_gap_seconds = buffer_gap_mins_val * 60.0
+        except OverflowError as exc:
+            raise ValueError("buffer_gap_mins vượt quá giới hạn số thực hữu hạn.") from exc
+        if not math.isfinite(buffer_gap_seconds) or buffer_gap_mins_val < MIN_BUFFER_GAP_MINS:
+            raise ValueError(
+                f"buffer_gap_mins phải >= {MIN_BUFFER_GAP_MINS} phút để tránh rò rỉ dữ liệu, nhận được: {buffer_gap_mins!r}"
+            )
+        self.buffer_gap_seconds = buffer_gap_seconds
         self.clean_train_only = clean_train_only
         self.timestamp_col = timestamp_col
         self.anomaly_col = anomaly_col
