@@ -245,16 +245,22 @@ class IsolationForestModel:
         return y_pred, scores
 
     # ------------------------------------------------------------------ giải thích (H8)
+    def _check_explainable(self) -> None:
+        """Điều kiện chung để sinh bằng chứng: đã fit và có thống kê Train."""
+        if not self.is_fitted:
+            raise RuntimeError("Mô hình chưa được fit/nạp")
+        if not self.train_stats_:
+            raise RuntimeError("Thiếu train_stats_ (mô hình nạp từ manifest cũ?) — cần fit lại")
+
     def explain_row(self, window_features: Mapping[str, Any], top_k: int = 3) -> Dict[str, Any]:
         """
         Bằng chứng cho MỘT cửa sổ: phần detector_detail bổ sung theo docs/evidence_schema.md.
         Trả {method, detector_version, score_quantile, contamination, top_features, constant_break_features}.
         Không tính score/threshold ở đây (AlertFactory nhận riêng) để không chấm lại từng dòng.
         """
-        if not self.is_fitted:
-            raise RuntimeError("Mô hình chưa được fit/nạp")
-        if not self.train_stats_:
-            raise RuntimeError("Thiếu train_stats_ (mô hình nạp từ manifest cũ?) — cần fit lại")
+        if isinstance(top_k, bool) or not isinstance(top_k, (int, np.integer)) or top_k < 1:
+            raise ValueError(f"top_k phải là số nguyên >= 1, nhận {top_k!r}")
+        self._check_explainable()
         details = build_feature_deviation_details(window_features, self.train_stats_, top_k=top_k, use_log1p=True)
         return {
             "method": "isolation_forest",
@@ -271,17 +277,27 @@ class IsolationForestModel:
         Bằng chứng cho từng dòng của df (cùng thứ tự). Dòng không bị gắn cờ -> None.
         Dùng trực tiếp làm extra_details_per_row của AlertFactory.from_detector_predictions().
         """
+        # Kiểm tra trước, kể cả khi y_pred truyền vào toàn 0: lỗi phải giống predict()/explain_row().
+        self._check_explainable()
+        missing = [c for c in self.features if c not in df.columns]
+        if missing:
+            raise KeyError(f"df thiếu cột đặc trưng: {missing}")
         if y_pred is None:
             y_pred = self.predict(df)[0]
-        y_arr = np.asarray(y_pred).astype(int)
+        y_arr = np.asarray(y_pred)
+        if y_arr.ndim != 1:
+            raise ValueError(f"y_pred phải là mảng 1 chiều, nhận ndim={y_arr.ndim}")
+        y_arr = y_arr.astype(int)
         if len(y_arr) != len(df):
             raise ValueError(f"Độ dài y_pred ({len(y_arr)}) khác số dòng df ({len(df)})")
         out: List[Optional[Dict[str, Any]]] = [None] * len(df)
-        if not y_arr.any():
+        flagged = np.flatnonzero(y_arr == 1)
+        if len(flagged) == 0:
             return out
-        rows = df[self.features].to_dict(orient="records")
-        for pos in np.flatnonzero(y_arr == 1):
-            out[int(pos)] = self.explain_row(rows[int(pos)], top_k=top_k)
+        # Chỉ đổi các dòng bị gắn cờ sang dict (vd 58 dòng thay vì 18.541 dòng Test).
+        flagged_rows = df.iloc[flagged][self.features].to_dict(orient="records")
+        for pos, row in zip(flagged, flagged_rows):
+            out[int(pos)] = self.explain_row(row, top_k=top_k)
         return out
 
     def to_alerts(

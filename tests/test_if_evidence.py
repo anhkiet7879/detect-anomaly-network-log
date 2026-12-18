@@ -150,3 +150,40 @@ def test_explain_same_after_save_load(tmp_path):
     m2 = IsolationForestModel.load(str(tmp_path))
     row = _test_df().iloc[2].to_dict()
     assert m2.explain_row(row) == m.explain_row(row)
+
+
+# --- Review #118 (Kiệt): explain() kiểm tra ngay từ đầu, kể cả khi y_pred truyền vào toàn 0 ---
+def test_explain_unfitted_raises_even_with_all_zero_pred():
+    m = IsolationForestModel(FEATS)
+    with pytest.raises(RuntimeError):
+        m.explain(_test_df(), [0, 0, 0, 0])
+
+
+def test_explain_missing_feature_column_raises_even_with_all_zero_pred():
+    m = _fit()
+    df = _test_df().drop(columns=["f_sev_INFO"])
+    with pytest.raises(KeyError):
+        m.explain(df, [0, 0, 0, 0])
+
+
+def test_explain_rejects_2d_pred():
+    m = _fit()
+    with pytest.raises(ValueError):
+        m.explain(_test_df(), [[0, 0], [0, 1]])
+
+
+def test_explain_non_default_index_maps_by_position():
+    m = _fit()
+    df = _test_df()
+    df.index = [40, 10, 30, 20]  # index lộn xộn: kết quả vẫn theo vị trí dòng
+    y_pred, _ = m.predict(df)
+    out = m.explain(df, y_pred)
+    ref = m.explain(df.reset_index(drop=True), y_pred)
+    assert out == ref
+
+
+@pytest.mark.parametrize("bad_top_k", [0, -1])
+def test_explain_row_rejects_top_k_below_one(bad_top_k):
+    m = _fit()
+    with pytest.raises(ValueError):
+        m.explain_row(_test_df().iloc[2].to_dict(), top_k=bad_top_k)
