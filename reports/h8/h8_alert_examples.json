@@ -1,0 +1,104 @@
+{
+  "if_caught_rule_missed": [],
+  "false_positives": [
+    {
+      "ts_utc": "2005-11-03T23:30:00Z",
+      "score": 0.6577,
+      "threshold": 0.6529,
+      "severity": "CRITICAL",
+      "label_y_for_review_only": 0,
+      "gt_alert_types_for_review_only": "",
+      "rule_fatal_flagged": 1,
+      "top_features": [
+        {
+          "name": "f_n_components",
+          "value": 2.0,
+          "train_mean": 0.719,
+          "train_std": 0.1048,
+          "z": 3.6237
+        },
+        {
+          "name": "f_sev_INFO",
+          "value": 12664.0,
+          "train_mean": 2.243,
+          "train_std": 2.0222,
+          "z": 3.5622
+        },
+        {
+          "name": "f_comp_KERNEL",
+          "value": 12665.0,
+          "train_mean": 2.0915,
+          "train_std": 2.1001,
+          "z": 3.5023
+        }
+      ],
+      "constant_break_features": []
+    },
+    {
+      "ts_utc": "2005-11-07T12:30:00Z",
+      "score": 0.6776,
+      "threshold": 0.6529,
+      "severity": "CRITICAL",
+      "label_y_for_review_only": 0,
+      "gt_alert_types_for_review_only": "",
+      "rule_fatal_flagged": 1,
+      "top_features": [
+        {
+          "name": "f_comp_APP",
+          "value": 1822.0,
+          "train_mean": 0.1351,
+          "train_std": 0.8409,
+          "z": 8.7678
+        },
+        {
+          "name": "f_sev_FATAL",
+          "value": 1822.0,
+          "train_mean": 0.1775,
+          "train_std": 0.9567,
+          "z": 7.6628
+        },
+        {
+          "name": "f_n_components",
+          "value": 2.0,
+          "train_mean": 0.719,
+          "train_std": 0.1048,
+          "z": 3.6237
+        }
+      ],
+      "constant_break_features": []
+    },
+    {
+      "ts_utc": "2005-11-07T16:40:00Z",
+      "score": 0.6618,
+      "threshold": 0.6529,
+      "severity": "HIGH",
+      "label_y_for_review_only": 0,
+      "gt_alert_types_for_review_only": "",
+      "rule_fatal_flagged": 0,
+      "top_features": [
+        {
+          "name": "f_comp_CMCS",
+          "value": 3.0,
+          "train_mean": 0.0066,
+          "train_std": 0.0948,
+          "z": 14.5546
+        },
+        {
+          "name": "f_n_components",
+          "value": 3.0,
+          "train_mean": 0.719,
+          "train_std": 0.1048,
+          "z": 6.3698
+        },
+        {
+          "name": "f_comp_DISCOVERY",
+          "value": 85.0,
+          "train_mean": 0.249,
+          "train_std": 1.041,
+          "z": 4.0396
+        }
+      ],
+      "constant_break_features": []
+    }
+  ]
+}

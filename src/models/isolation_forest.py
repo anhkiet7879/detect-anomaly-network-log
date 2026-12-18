@@ -18,6 +18,13 @@ Quy ước:
   - Cửa sổ rỗng (f_n_logs == 0, có do fill_empty=True; BGL ~76% cửa sổ): bỏ khi fit, khi chấm trả
     score = 0 và y_pred = 0. Mất dữ liệu / im lặng là việc của luật riêng, không phải của IF.
   - KHÔNG BAO GIỜ dùng cột nhãn (y, gt_*) làm đặc trưng.
+
+Giải thích cảnh báo (H8):
+  - explain_row()/explain(): top-K đặc trưng lệch mạnh nhất so với Train (z trên log1p, dùng K8
+    build_feature_deviation_details với train_stats_), kèm đặc trưng gần hằng số bị phá vỡ.
+  - to_alerts(): predict + explain + AlertFactory -> AlertRecord có evidence đúng docs/evidence_schema.md.
+  - z-score chỉ cho biết đặc trưng nào khác Train nhiều nhất; nó KHÔNG phải phân rã đóng góp của
+    từng đặc trưng vào điểm IF (IF không cộng tuyến tính). Đây là bằng chứng để kỹ sư kiểm tra.
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ import pandas as pd
 import sklearn
 import yaml
 from sklearn.ensemble import IsolationForest
+
+from src.alert.evidence import build_feature_deviation_details
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 DEFAULT_DETECTION_CONFIG = os.path.join(PROJECT_ROOT, "config", "detection.yaml")
@@ -234,6 +243,82 @@ class IsolationForestModel:
         y_pred = (scores > self.threshold_).astype(int)
         y_pred[empty] = 0
         return y_pred, scores
+
+    # ------------------------------------------------------------------ giải thích (H8)
+    def _check_explainable(self) -> None:
+        """Điều kiện chung để sinh bằng chứng: đã fit và có thống kê Train."""
+        if not self.is_fitted:
+            raise RuntimeError("Mô hình chưa được fit/nạp")
+        if not self.train_stats_:
+            raise RuntimeError("Thiếu train_stats_ (mô hình nạp từ manifest cũ?) — cần fit lại")
+
+    def explain_row(self, window_features: Mapping[str, Any], top_k: int = 3) -> Dict[str, Any]:
+        """
+        Bằng chứng cho MỘT cửa sổ: phần detector_detail bổ sung theo docs/evidence_schema.md.
+        Trả {method, detector_version, score_quantile, contamination, top_features, constant_break_features}.
+        Không tính score/threshold ở đây (AlertFactory nhận riêng) để không chấm lại từng dòng.
+        """
+        if isinstance(top_k, bool) or not isinstance(top_k, (int, np.integer)) or top_k < 1:
+            raise ValueError(f"top_k phải là số nguyên >= 1, nhận {top_k!r}")
+        self._check_explainable()
+        details = build_feature_deviation_details(window_features, self.train_stats_, top_k=top_k, use_log1p=True)
+        return {
+            "method": "isolation_forest",
+            "detector_version": self.version,
+            "score_quantile": self.score_quantile,
+            "contamination": self.contamination,
+            **details,
+        }
+
+    def explain(
+        self, df: pd.DataFrame, y_pred: Optional[Sequence[int]] = None, top_k: int = 3
+    ) -> List[Optional[Dict[str, Any]]]:
+        """
+        Bằng chứng cho từng dòng của df (cùng thứ tự). Dòng không bị gắn cờ -> None.
+        Dùng trực tiếp làm extra_details_per_row của AlertFactory.from_detector_predictions().
+        """
+        # Kiểm tra trước, kể cả khi y_pred truyền vào toàn 0: lỗi phải giống predict()/explain_row().
+        self._check_explainable()
+        missing = [c for c in self.features if c not in df.columns]
+        if missing:
+            raise KeyError(f"df thiếu cột đặc trưng: {missing}")
+        if y_pred is None:
+            y_pred = self.predict(df)[0]
+        y_arr = np.asarray(y_pred)
+        if y_arr.ndim != 1:
+            raise ValueError(f"y_pred phải là mảng 1 chiều, nhận ndim={y_arr.ndim}")
+        y_arr = y_arr.astype(int)
+        if len(y_arr) != len(df):
+            raise ValueError(f"Độ dài y_pred ({len(y_arr)}) khác số dòng df ({len(df)})")
+        out: List[Optional[Dict[str, Any]]] = [None] * len(df)
+        flagged = np.flatnonzero(y_arr == 1)
+        if len(flagged) == 0:
+            return out
+        # Chỉ đổi các dòng bị gắn cờ sang dict (vd 58 dòng thay vì 18.541 dòng Test).
+        flagged_rows = df.iloc[flagged][self.features].to_dict(orient="records")
+        for pos, row in zip(flagged, flagged_rows):
+            out[int(pos)] = self.explain_row(row, top_k=top_k)
+        return out
+
+    def to_alerts(
+        self,
+        df: pd.DataFrame,
+        factory: Any = None,
+        source: str = "bgl",
+        alert_type: str = "IF_MULTIVARIATE",
+        detector: str = "Isolation_Forest",
+        top_k: int = 3,
+    ) -> List[Any]:
+        """predict -> explain -> AlertFactory: danh sách AlertRecord cho các cửa sổ bị gắn cờ."""
+        from src.alert.alert_factory import AlertFactory  # nạp muộn: chỉ cần khi sinh alert
+
+        y_pred, scores = self.predict(df)
+        details = self.explain(df, y_pred, top_k=top_k)
+        factory = factory or AlertFactory()
+        return factory.from_detector_predictions(
+            df, y_pred, scores, detector=detector, alert_type=alert_type,
+            threshold=float(self.threshold_), source=source, extra_details_per_row=details,
+        )
 
     # ------------------------------------------------------------------ lưu / nạp
     def manifest(self) -> Dict[str, Any]:
