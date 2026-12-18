@@ -387,12 +387,12 @@ class IsolationForestDetector(BaseDetector):
                 X_non_empty = _safe_log1p(X[non_empty_mask])
                 non_empty_scores = -self.model.score_samples(X_non_empty)
                 raw_scores[non_empty_mask] = non_empty_scores
-                y_pred[non_empty_mask] = (non_empty_scores >= self.threshold_).astype(int)
+                y_pred[non_empty_mask] = (non_empty_scores > self.threshold_).astype(int)
             return y_pred, raw_scores
 
         X_test = _safe_log1p(X)
         raw_scores = -self.model.score_samples(X_test)
-        y_pred = (raw_scores >= self.threshold_).astype(int)
+        y_pred = (raw_scores > self.threshold_).astype(int)
         return y_pred, raw_scores
 
 

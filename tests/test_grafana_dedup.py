@@ -93,7 +93,8 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
             return dict(zip((field["name"] for field in frame["schema"]["fields"]),
                             frame["data"]["values"]))
 
-        p6_target = p6.json()["dashboard"]["panels"][0]["targets"][0]
+        p6_table = next(panel for panel in p6.json()["dashboard"]["panels"] if panel["id"] == 1)
+        p6_target = p6_table["targets"][0]
         overview = query(p6_target, {"source": "bgl", "severity": merged.severity})
         urls = dict(zip(overview["alert_id"], overview["detail_url"]))
         drilldown = urlsplit(urls[merged.alert_id])

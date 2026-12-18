@@ -362,11 +362,33 @@ def test_dedup_peak_score_update_preserves_gte_title(factory):
     [
         ("Rule_NewTemplate", "NEW_TEMPLATE", 3.0, 1.0, "(3.00 >= 1.00)", "(3.00 > 1.00)"),
         ("Rule_RareTemplate", "RARE_TEMPLATE_BURST", 25.0, 10.0, "(25.00 >= 10.00)", "(25.00 > 10.00)"),
-        ("Isolation_Forest", "IF_MULTIVARIATE", 0.892, 0.634, "(0.89 >= 0.63)", "(0.89 > 0.63)"),
-        ("Isolation_Forest", "IF_TEMPLATE_DRIFT", 0.78, 0.63, "(0.78 >= 0.63)", "(0.78 > 0.63)"),
     ],
 )
 def test_title_uses_gte_operator_above_threshold_for_gte_types(
+    factory, detector, alert_type, score, threshold, expected_cmp, forbidden_cmp
+):
+    alert = factory.create_alert(
+        ts_epoch=1118765100,
+        source="bgl",
+        detector=detector,
+        alert_type=alert_type,
+        score=score,
+        threshold=threshold,
+    )
+    assert expected_cmp in alert.title
+    assert forbidden_cmp not in alert.title
+    assert alert.title.endswith(")")
+
+
+@pytest.mark.parametrize(
+    ("detector", "alert_type", "score", "threshold", "expected_cmp", "forbidden_cmp"),
+    [
+        ("Isolation_Forest", "IF_MULTIVARIATE", 0.892, 0.634, "(0.89 > 0.63)", "(0.89 >= 0.63)"),
+        ("Isolation_Forest", "IF_TEMPLATE_DRIFT", 0.78, 0.63, "(0.78 > 0.63)", "(0.78 >= 0.63)"),
+        ("Isolation_Forest", "IF_MULTIVARIATE", 0.654, 0.652, "(0.65 >= 0.65)", "(0.65 > 0.65)"),
+    ],
+)
+def test_title_uses_gt_operator_above_threshold_for_if_types(
     factory, detector, alert_type, score, threshold, expected_cmp, forbidden_cmp
 ):
     alert = factory.create_alert(
