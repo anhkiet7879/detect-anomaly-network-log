@@ -20,15 +20,9 @@ def sample_df():
 
     return df
 
-@pytest.mark.xfail(
-    reason="Waiting for splitter owner to decide/fix minimum 60-minute buffer",
-    strict=False,
-)
 def test_buffer_gap_must_be_at_least_60_minutes():
     """Kiem tra buffer gap toi thieu 60 phut."""
 
-    # Hien tai splitter chua chan gia tri duoi 60.
-    # Test nay se phat hien loi do.
     with pytest.raises(ValueError):
         TimeSeriesDataSplitter(buffer_gap_mins=30)
 

@@ -2,7 +2,9 @@
 
 P7 tra cứu một cảnh báo theo khóa chính `alert_id` trên datasource `vnpt-postgres`. Dashboard hiển thị trạng thái xử lý, Evidence và mã Playbook. Mở dashboard P6 trong cùng Grafana, chọn một ID trong cột `alert_id`, rồi mở **Chi tiết cảnh báo**. Chọn ID ở P7 để mở **Mở log trong Loki Explore**. Hai link lấy nguồn và các mốc thời gian tuyệt đối từ bản ghi PostgreSQL.
 
-Ba truy vấn chi tiết, Data Link và Annotation lấy đầu cửa sổ từ `alerts.ts_epoch`. Cuối cửa sổ bằng đầu cửa sổ cộng `evidence.window.duration_sec`. Duration hợp lệ là số nguyên từ 1 đến 86.400 giây. Giá trị thiếu, sai hoặc lớn hơn một ngày dùng 300 giây. Mốc URL tính bằng mili giây UTC. ID và payload Explore được mã hóa URL trong PostgreSQL. Grafana dùng cột URL ẩn của từng hàng làm đích Data Link.
+P6 và P7 dùng hàm `public.alert_loki_bounds` trong `database/init.sql` để xác định khoảng thời gian cho drilldown, Loki Explore và annotation. Cửa sổ đại diện ưu tiên `evidence.window.ts_epoch` hợp lệ rồi mới dùng `alerts.ts_epoch`. Với mốc dedup hợp lệ, khoảng thời gian bao phủ cửa sổ đại diện và toàn bộ sự cố. Độ dài cửa sổ là số giây nguyên dương và dùng 300 giây khi giá trị thiếu hoặc không hợp lệ.
+
+Loki 2.9.2 đọc cả `start` và `end` dạng nanosecond int64, nên mỗi mốc giây nguyên phải nằm trong `[-9223372036, 9223372036]`. Nếu khoảng đầy đủ vượt giới hạn, hàm trả hai mốc `NULL`. P6 vẫn mở P7 theo ID và P7 vẫn hiển thị thông tin cảnh báo cùng Evidence. Link Loki, timeline và annotation chỉ có khi khoảng truy vấn được hỗ trợ. Mốc URL tính bằng mili giây UTC. ID và payload Explore được mã hóa URL trong PostgreSQL. Grafana dùng cột URL ẩn của từng hàng làm đích Data Link.
 
 ## Chạy riêng p7-test
 
@@ -28,6 +30,23 @@ docker @p7 up -d --wait --no-deps postgres
 docker @p7 exec -T postgres sh /docker-entrypoint-initdb.d/02-p7-grafana-role.sh
 docker @p7 up -d --wait --no-deps grafana
 ```
+
+Với volume hiện có, chạy lại `init.sql` bằng tài khoản khởi tạo PostgreSQL để bổ sung hàm tính khoảng thời gian trước khi cập nhật hai dashboard.
+
+```powershell
+docker @p7 exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/01-init.sql'
+```
+
+Khi stack test đã sẵn sàng và môi trường Python đã có `pytest`, `numpy`, `pandas`, `pyyaml` cùng các thư viện trong `requirements-api.txt`, đặt `POSTGRES_PASSWORD`, `P7_GRAFANA_DB_PASSWORD` và `GRAFANA_ADMIN_PASSWORD` theo cấu hình stack rồi chạy các bài kiểm thử P6/P7.
+
+```powershell
+$env:P7_COMPOSE_TEST = '1'
+python -m pytest -q tests/test_grafana_dedup.py
+```
+
+### Vấn đề phụ thuộc H11
+
+Trong acceptance trên Windows, `GET /alerts/{id}` trả HTTP 500 với `first_ts_epoch = last_ts_epoch = 253402300499` và `window.duration_sec = 300` vì `datetime.fromtimestamp()` ném `OSError`. Với cùng Evidence, dashboard vẫn trả thông tin cảnh báo và bỏ link Loki vì khoảng năm 9999 vượt giới hạn timestamp nanosecond. Ca tái hiện HTTP 500 dành cho Huy xử lý trong H11.
 
 Giữ mật khẩu tài khoản khởi tạo khớp với volume hiện có. Các thiết lập thông tin kết nối lấy từ môi trường Compose. Loki của P7 chấp nhận log synthetic có timestamp cố định trong quá khứ.
 

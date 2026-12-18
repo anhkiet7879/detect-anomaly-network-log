@@ -22,7 +22,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 
 | # | Tên trường | Kiểu | Bắt buộc | Mô tả |
 |---|-----------|------|----------|-------|
-| 1 | `alert_id` | string (UUID4) | ✅ | Định danh duy nhất của cảnh báo. Sinh tự động bởi Alert Factory. |
+| 1 | `alert_id` | string (UUIDv5 mặc định) | ✅ | Định danh duy nhất của cảnh báo: mặc định UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) sinh tất định từ `"{dedup_key}:{first_ts_epoch}"` bởi Alert Factory để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING`; hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test (`VARCHAR(64)`). `alert_id` không gồm `detector_version` (phiên bản lưu tại `evidence.detector_detail.detector_version`); nếu chạy lại cùng khoảng thời gian bằng mô hình mới ở PoC thì xóa alert cũ tương ứng trước để tránh `ON CONFLICT DO NOTHING` giữ bản ghi cũ. |
 | 2 | `ts_epoch` | int64 | ✅ | Mốc **đầu** cửa sổ 5 phút gây cảnh báo (epoch giây UTC). |
 | 3 | `ts_utc` | string | ✅ | ISO 8601 UTC, VD: `"2005-06-14T16:05:00Z"`. |
 | 4 | `source` | string | ✅ | Nguồn dữ liệu: `"bgl"`, `"openssh"`, `"telecomts"`. |
@@ -36,7 +36,7 @@ Mỗi detector khi phát hiện bất thường trên 1 cửa sổ 5 phút sẽ 
 | 12 | `description` | string | ✅ | Mô tả chi tiết bao gồm bối cảnh cửa sổ. |
 | 13 | `evidence` | object (JSON) | ✅ | Bằng chứng kỹ thuật. Cấu trúc chi tiết ở mục 5. |
 | 14 | `playbook_id` | string | ⬚ | Mã Playbook áp dụng (VD: `"PB-001"`). Để trống nếu chưa gán. |
-| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window 15–30 phút) để gộp bão cảnh báo. |
+| 15 | `dedup_key` | string | ✅ | Khóa chống trùng lặp theo sự cố: `"{source}:{detector}:{alert_type}"` (khớp ADR-04). Alert Engine dùng khóa này kết hợp cửa sổ trượt (Sliding Time-Window mặc định 15 phút theo config/detection.yaml) để gộp bão cảnh báo và ghi đầy đủ `first_ts_epoch` / `first_ts_utc`, `last_ts_epoch` / `last_ts_utc`, `occurrence_count` vào `evidence.deduplication`. |
 | 16 | `created_at` | string | ✅ | Mốc thời gian thực tế hệ thống tạo alert (ISO 8601 UTC). |
 
 ---
@@ -121,6 +121,13 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
 | `features` | Giá trị các đặc trưng chính tại cửa sổ này (snapshot). | ✅ |
 | `detector_detail` | Điểm, ngưỡng, phương pháp, phiên bản (`detector_version`), cùng `top_features` và `constant_break_features` nếu detector tính được. Xem [Evidence Schema](evidence_schema.md). | ✅ |
 | `context` | Bối cảnh xung quanh: template phổ biến nhất, node bị ảnh hưởng, cửa sổ kế cận có cảnh báo không. | ⬚ |
+| `deduplication` | Alert Engine ghi `first_ts_epoch` và `last_ts_epoch` (epoch giây ở đầu cửa sổ), `occurrence_count`, `window_timestamps` và thông tin gộp cảnh báo. | ⬚ |
+
+Với alert gộp theo PR #95, khoảng truy xuất Loki từ `deduplication.first_ts_epoch` đến `deduplication.last_ts_epoch + window.duration_sec`. P6 và P7 dùng cùng cách tính với H11 cho Evidence hợp lệ, bao gồm cả cửa sổ đại diện khi nó nằm ngoài hai mốc dedup. `deduplication.duration_sec` đo khoảng cách giữa hai mốc đầu cửa sổ. Với ba cửa sổ 5 phút liên tiếp, giá trị này là 600 giây và khoảng truy xuất dài 900 giây.
+
+Nếu thiếu mốc dedup, mốc sai kiểu hoặc đảo thứ tự, dashboard dùng một cửa sổ. Mốc đầu ưu tiên `evidence.window.ts_epoch` hợp lệ rồi mới dùng `alerts.ts_epoch`. Dashboard dùng 300 giây khi `window.duration_sec` thiếu hoặc không hợp lệ.
+
+Khoảng truy xuất Loki là `[start, end)`. Cả hai mốc giây nguyên phải nằm trong `[-9223372036, 9223372036]` để biểu diễn được bằng nanosecond int64 mà Loki 2.9.2 đọc. Nếu toàn bộ khoảng không biểu diễn được, P7 vẫn tra cứu alert và Evidence theo ID. Link từ P6 bỏ tham số thời gian và P7 không tạo link Loki.
 
 ---
 

@@ -47,9 +47,9 @@
 | severity_norm | Tên syslog | BGL | OpenSSH | TelecomTS |
 |:---:|---|---|---|---|
 | 0 | Emergency | — | — | — |
-| 1 | Alert | — | — | — |
-| 2 | Critical | `FATAL`, `FAILURE` | — | — |
-| 3 | Error | `ERROR`, `SEVERE` | `error` | — |
+| 1 | Alert | `FAILURE` | — | — |
+| 2 | Critical | `FATAL`, `SEVERE` | — | — |
+| 3 | Error | `ERROR` | `error` | — |
 | 4 | Warning | `WARNING` | `warning` | — |
 | 5 | Notice | — | `notice`, `authpriv.info` | — |
 | 6 | Info | `INFO` | `info` | — |
