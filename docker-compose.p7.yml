@@ -29,3 +29,10 @@ services:
       - ./config/grafana/provisioning/dashboards/p7.yaml:/etc/grafana/provisioning/dashboards/p7.yaml:ro
       - ./config/grafana/dashboards/p6-sample-alerts.json:/var/lib/grafana/p7-dashboards/p6-sample-alerts.json:ro
       - ./config/grafana/dashboards/p7-alert-detail.json:/var/lib/grafana/p7-dashboards/p7-alert-detail.json:ro
+
+  api:
+    # Keep default read-write POSTGRES_USER (p7_grafana is read-only for Grafana).
+    environment:
+      POSTGRES_DB: vnpt_log_p7
+    ports: !override
+      - "127.0.0.1:38000:8000"

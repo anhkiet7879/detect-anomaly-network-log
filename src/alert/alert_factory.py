@@ -78,6 +78,18 @@ ALERT_TYPE_LABELS: Dict[str, str] = {
     "IF_TEMPLATE_DRIFT": "Dịch chuyển phân bố mẫu log (IF)",
 }
 
+# Nhóm alert_type dùng điều kiện so sánh ngưỡng bao gồm (>=)
+GTE_THRESHOLD_ALERT_TYPES = frozenset(
+    {
+        "RULE_FATAL_LOG",
+        "RULE_ERROR_SPIKE",
+        "NEW_TEMPLATE",
+        "RARE_TEMPLATE_BURST",
+        "IF_MULTIVARIATE",
+        "IF_TEMPLATE_DRIFT",
+    }
+)
+
 # Các đặc trưng cửa sổ cốt lõi được trích vào evidence["features"]
 SNAPSHOT_FEATURE_KEYS: Tuple[str, ...] = (
     "f_n_logs",
@@ -113,6 +125,15 @@ def build_dedup_key(
     Tham số ts_epoch giữ lại để tương thích ngược nếu truyền vào nhưng không đưa vào key.
     """
     return f"{source}:{detector}:{alert_type}"
+
+
+ALERT_ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "vnpt-net.n310.alert")
+MAX_ALERT_ID_LENGTH = 64
+
+
+def build_alert_id(dedup_key: str, ts_epoch: int) -> str:
+    """Sinh alert_id tất định dạng UUIDv5 (36 ký tự) từ dedup_key và mốc thời gian bắt đầu (ts_epoch)."""
+    return str(uuid.uuid5(ALERT_ID_NAMESPACE, f"{dedup_key}:{int(ts_epoch)}"))
 
 
 def _to_native(value: Any) -> Any:
@@ -248,6 +269,8 @@ def validate_alert(alert: AlertRecord | Mapping[str, Any]) -> Tuple[bool, List[s
     # 2. Kiểm tra kiểu và giá trị
     if not isinstance(data["alert_id"], str) or not data["alert_id"].strip():
         errors.append("'alert_id' phải là chuỗi không rỗng")
+    elif len(data["alert_id"]) > MAX_ALERT_ID_LENGTH:
+        errors.append(f"'alert_id' không được dài quá {MAX_ALERT_ID_LENGTH} ký tự")
 
     if not isinstance(data["ts_epoch"], int) or isinstance(data["ts_epoch"], bool):
         errors.append("'ts_epoch' phải là số nguyên (int64)")
@@ -388,9 +411,20 @@ class AlertFactory:
         threshold: float,
     ) -> str:
         hhmm = ts_utc[11:16] if len(ts_utc) >= 16 else ts_utc
-        label = ALERT_TYPE_LABELS.get(alert_type, alert_type)
+        atype_norm = str(alert_type).strip().upper()
+        label = ALERT_TYPE_LABELS.get(atype_norm, alert_type)
         src_upper = source.upper()
-        title = f"[{severity}] {src_upper} {hhmm} — {label} ({score:.2f} > {threshold:.2f})"
+        score_str = f"{score:.2f}"
+        threshold_str = f"{threshold:.2f}"
+        if (
+            atype_norm in GTE_THRESHOLD_ALERT_TYPES
+            or atype_norm.startswith("RULE_")
+            or (score >= threshold and score_str == threshold_str)
+        ):
+            op = ">="
+        else:
+            op = ">"
+        title = f"[{severity}] {src_upper} {hhmm} — {label} ({score_str} {op} {threshold_str})"
         return title[:120]
 
     def _build_description(
@@ -528,8 +562,17 @@ class AlertFactory:
             det_clean, src_clean, ts_utc, atype_clean, score_f, threshold_f, feat_snapshot, sev_decision
         )
 
+        if alert_id is not None and alert_id != "":
+            if not isinstance(alert_id, str) or not alert_id.strip():
+                raise ValueError("alert_id phải là chuỗi không rỗng")
+            if len(alert_id) > MAX_ALERT_ID_LENGTH:
+                raise ValueError(f"alert_id không được dài quá {MAX_ALERT_ID_LENGTH} ký tự")
+            resolved_alert_id = alert_id
+        else:
+            resolved_alert_id = build_alert_id(dedup_key, ts_int)
+
         return AlertRecord(
-            alert_id=alert_id or str(uuid.uuid4()),
+            alert_id=resolved_alert_id,
             ts_epoch=ts_int,
             ts_utc=ts_utc,
             source=src_clean,

@@ -44,6 +44,30 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./config/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/vnpt.yaml:ro
+      - ./config/grafana/provisioning/dashboards/p8.yaml:/etc/grafana/provisioning/dashboards/p8.yaml:ro
+      - ./config/grafana/dashboards/p8-log-exploration.json:/var/lib/grafana/p8-dashboards/p8-log-exploration.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ${API_IMAGE:-n310-api:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["api"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-vnpt_log}
+      POSTGRES_USER: ${POSTGRES_USER:-vnpt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vnpt_local}
+      LOKI_URL: http://loki:3100
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - api_incoming:/app/data/incoming
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,3 +76,4 @@ volumes:
   postgres_data:
   grafana_data:
   loki_data:
+  api_incoming:

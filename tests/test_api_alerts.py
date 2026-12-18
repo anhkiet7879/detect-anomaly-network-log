@@ -161,3 +161,74 @@ def test_non_finite_min_score_is_rejected(api, value):
 
     assert response.status_code == 422
     assert repository.filters is None
+
+def test_list_uses_default_filters(api):
+    client, repository = api
+
+    response = client.get("/alerts")
+
+    assert response.status_code == 200
+    filters = repository.filters
+
+    assert filters.from_epoch is None
+    assert filters.to_epoch is None
+    assert filters.source is None
+    assert filters.severity is None
+    assert filters.min_severity_score is None
+    assert filters.detector is None
+    assert filters.alert_type is None
+    assert filters.status is None
+    assert filters.min_score is None
+    assert filters.sort == "ts_desc"
+    assert filters.limit == 50
+    assert filters.offset == 0
+
+
+def test_empty_alert_list_returns_empty_items(api):
+    client, repository = api
+    repository.list_alerts = lambda filters: (0, [])
+
+    response = client.get("/alerts")
+
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["total"] == 0
+    assert body["items"] == []
+    assert body["limit"] == 50
+    assert body["offset"] == 0
+
+def test_list_passes_filters_and_pagination(api):
+    client, repository = api
+
+    params = [
+        ("source", "bgl"),
+        ("detector", "Isolation_Forest"),
+        ("alert_type", "IF_MULTIVARIATE"),
+        ("status", "OPEN"),
+        ("status", "ACK"),
+        ("min_score", "0.75"),
+        ("min_severity_score", "3"),
+        ("sort", "severity_desc"),
+        ("limit", "25"),
+        ("offset", "10"),
+    ]
+
+    response = client.get("/alerts", params=params)
+
+    assert response.status_code == 200
+
+    filters = repository.filters
+    assert filters.source == "bgl"
+    assert filters.detector == "Isolation_Forest"
+    assert filters.alert_type == "IF_MULTIVARIATE"
+    assert filters.status == ["OPEN", "ACK"]
+    assert filters.min_score == 0.75
+    assert filters.min_severity_score == 3
+    assert filters.sort == "severity_desc"
+    assert filters.limit == 25
+    assert filters.offset == 10
+
+    body = response.json()
+    assert body["limit"] == 25
+    assert body["offset"] == 10
