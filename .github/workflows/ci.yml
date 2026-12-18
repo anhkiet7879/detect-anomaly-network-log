@@ -80,11 +80,11 @@ jobs:
           import subprocess
 
           cases = [
-              ("default", ["-f", "docker-compose.yml"], False, None, None),
+              ("default", ["-f", "docker-compose.yml"], False, "vnpt_log", None),
               ("default+api", ["-f", "docker-compose.yml", "--profile", "api"], True, "vnpt_log", "8000"),
-              ("p6", ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml"], False, None, None),
+              ("p6", ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml"], False, "vnpt_log_p6", None),
               ("p6+api", ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml", "--profile", "api"], True, "vnpt_log_p6", "28000"),
-              ("p7", ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml"], False, None, None),
+              ("p7", ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml"], False, "vnpt_log_p7", None),
               ("p7+api", ["-f", "docker-compose.yml", "-f", "docker-compose.p7.yml", "--profile", "api"], True, "vnpt_log_p7", "38000"),
           ]
           env = os.environ.copy()
@@ -101,6 +101,24 @@ jobs:
               has_api = "api" in svcs
               if has_api != expect_api:
                   raise SystemExit(f"{name}: expected api present={expect_api}, got {has_api}")
+              pg_env = svcs["postgres"].get("environment", {})
+              grafana_env = svcs["grafana"].get("environment", {})
+              assert pg_env.get("POSTGRES_DB") == exp_db, f"{name}: wrong PostgreSQL DB"
+              assert grafana_env.get("POSTGRES_DB") == exp_db, f"{name}: wrong Grafana DB"
+              assert grafana_env.get("POSTGRES_USER") == "p7_grafana", f"{name}: Grafana must be read-only"
+              assert grafana_env.get("POSTGRES_PASSWORD") == pg_env.get("P7_GRAFANA_DB_PASSWORD")
+              assert grafana_env.get("POSTGRES_PASSWORD") != pg_env.get("POSTGRES_PASSWORD")
+
+              mounts = svcs["grafana"].get("volumes", [])
+              for uid in ("p6-sample-alerts", "p7-alert-detail", "p8-log-exploration"):
+                  matches = [v for v in mounts if str(v.get("source", "")).endswith(f"/{uid}.json")]
+                  assert len(matches) == 1 and matches[0].get("read_only") is True, f"{name}: {uid} mount"
+              role_hooks = [
+                  v for v in svcs["postgres"].get("volumes", [])
+                  if v.get("target") == "/docker-entrypoint-initdb.d/02-p7-grafana-role.sh"
+              ]
+              assert len(role_hooks) == 1 and role_hooks[0].get("read_only") is True, f"{name}: role hook"
+
               if not expect_api:
                   continue
 
@@ -117,10 +135,7 @@ jobs:
               assert str(ports[0].get("published")) == exp_port, f"{name}: api port={ports[0]} != {exp_port}"
               assert ports[0].get("host_ip") == "127.0.0.1", f"{name}: api host_ip={ports[0].get('host_ip')} != 127.0.0.1"
 
-              if name == "p7+api":
-                  grafana_user = svcs["grafana"].get("environment", {}).get("POSTGRES_USER")
-                  assert grafana_user == "p7_grafana", f"p7+api: grafana POSTGRES_USER={grafana_user} != p7_grafana"
-                  assert api_env.get("POSTGRES_USER") != "p7_grafana", "p7+api: api must not use read-only p7_grafana"
+              assert api_env.get("POSTGRES_USER") != "p7_grafana", f"{name}: API must not use read-only p7_grafana"
 
           print(f"Validated {len(cases)} Docker Compose configurations successfully")
           PY
@@ -227,9 +242,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test API + PostgreSQL on P6 and P7 Compose overlays
+      - name: Smoke test unified stack and isolated API overlays
         run: |
           python3 - <<'PY'
+          import base64
           import http.client
           import json
           import os
@@ -239,6 +255,17 @@ jobs:
           import urllib.request
 
           variants = [
+              (
+                  "n310-unified-ci",
+                  ["-f", "docker-compose.yml"],
+                  8000,
+                  {
+                      "API_IMAGE": "n310-api:ci-verify",
+                      "P7_GRAFANA_DB_PASSWORD": "ci_unified_grafana_ro",
+                      "GRAFANA_ADMIN_USER": "ci_admin",
+                      "GRAFANA_ADMIN_PASSWORD": "ci_unified_admin_only",
+                  },
+              ),
               (
                   "p6-ci",
                   ["-f", "docker-compose.yml", "-f", "docker-compose.p6.yml"],
@@ -256,9 +283,11 @@ jobs:
           for project, files, port, extra_env in variants:
               base_cmd = ["docker", "compose", "-p", project, *files, "--profile", "api"]
               env = {**os.environ, **extra_env}
+              unified = project == "n310-unified-ci"
+              services = ["postgres", "api", "grafana", "loki"] if unified else ["postgres", "api"]
               try:
                   subprocess.run(
-                      [*base_cmd, "up", "-d", "--no-build", "postgres", "api"],
+                      [*base_cmd, "up", "-d", "--no-build", *services],
                       env=env,
                       check=True,
                   )
@@ -287,8 +316,57 @@ jobs:
                   assert isinstance(alerts_payload.get("items"), list), f"{project}: /alerts missing items list"
                   assert isinstance(alerts_payload.get("total"), int), f"{project}: /alerts missing total int"
                   print(f"{project}: /health (postgres=True) and /alerts (HTTP 200, total={alerts_payload['total']}) passed")
+
+                  if unified:
+                      basic = base64.b64encode(
+                          f"{env['GRAFANA_ADMIN_USER']}:{env['GRAFANA_ADMIN_PASSWORD']}".encode()
+                      ).decode()
+
+                      def get_json(path):
+                          req = urllib.request.Request(
+                              f"http://127.0.0.1:3000{path}",
+                              headers={"Authorization": f"Basic {basic}"},
+                          )
+                          with urllib.request.urlopen(req, timeout=10) as response:
+                              return json.load(response)
+
+                      # Loki and Grafana may start after PostgreSQL; wait for all three
+                      # dashboards and both data sources to be queryable.
+                      last_err = None
+                      for _ in range(60):
+                          try:
+                              with urllib.request.urlopen("http://127.0.0.1:3100/ready", timeout=5) as response:
+                                  assert response.read().strip() == b"ready"
+                              for uid in ("p6-sample-alerts", "p7-alert-detail", "p8-log-exploration"):
+                                  assert get_json(f"/api/dashboards/uid/{uid}")["dashboard"]["uid"] == uid
+                              for uid in ("vnpt-postgres", "vnpt-loki"):
+                                  health = get_json(f"/api/datasources/uid/{uid}/health")
+                                  assert health.get("status") == "OK", health
+                              break
+                          except (AssertionError, KeyError, ValueError, urllib.error.URLError,
+                                  http.client.HTTPException, OSError) as exc:
+                              last_err = repr(exc)
+                              time.sleep(2)
+                      else:
+                          raise RuntimeError(f"Unified Grafana/Loki not ready: {last_err}")
+
+                      # Test the actual Grafana DB identity over TCP without changing rows.
+                      result = subprocess.check_output(
+                          [*base_cmd, "exec", "-T", "-e",
+                           f"PGPASSWORD={env['P7_GRAFANA_DB_PASSWORD']}", "postgres",
+                           "psql", "-h", "127.0.0.1", "-U", "p7_grafana", "-d", "vnpt_log",
+                           "-v", "ON_ERROR_STOP=1", "-At", "-c",
+                           "SELECT has_table_privilege(current_user, 'public.alerts', 'SELECT'), "
+                           "has_table_privilege(current_user, 'public.alerts', 'INSERT'), "
+                           "has_table_privilege(current_user, 'public.alerts', 'UPDATE'), "
+                           "has_table_privilege(current_user, 'public.alerts', 'DELETE')"],
+                          env=env,
+                          text=True,
+                      ).strip()
+                      assert result == "t|f|f|f", result
+                      print("Unified Grafana: P6/P7/P8, both datasources, read-only role passed")
               except Exception:
-                  subprocess.run([*base_cmd, "logs", "--no-color", "postgres", "api"], env=env, check=False)
+                  subprocess.run([*base_cmd, "logs", "--no-color", *services], env=env, check=False)
                   raise
               finally:
                   subprocess.run([*base_cmd, "down", "-v", "--remove-orphans"], env=env, check=False)
