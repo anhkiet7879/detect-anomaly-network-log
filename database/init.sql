@@ -58,3 +58,50 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_epoch ON alerts (ts_epoch);
 CREATE INDEX IF NOT EXISTS idx_alerts_dedup ON alerts (dedup_key);
 CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts (severity_score DESC);
+
+-- Absolute bounds in Unix seconds for P6 drilldown and P7 log queries.
+CREATE OR REPLACE FUNCTION public.alert_loki_bounds(alert_epoch BIGINT, evidence JSONB)
+RETURNS TABLE (start_epoch BIGINT, end_epoch BIGINT)
+LANGUAGE SQL IMMUTABLE PARALLEL SAFE
+AS $$
+    WITH parsed AS (
+        SELECT CASE WHEN jsonb_typeof(evidence #> '{window,ts_epoch}') = 'number'
+                    THEN (evidence #> '{window,ts_epoch}')::numeric END AS window_epoch,
+               CASE WHEN jsonb_typeof(evidence #> '{window,duration_sec}') = 'number'
+                    THEN (evidence #> '{window,duration_sec}')::numeric END AS window_seconds,
+               CASE WHEN jsonb_typeof(evidence #> '{deduplication,first_ts_epoch}') = 'number'
+                    THEN (evidence #> '{deduplication,first_ts_epoch}')::numeric END AS first_epoch,
+               CASE WHEN jsonb_typeof(evidence #> '{deduplication,last_ts_epoch}') = 'number'
+                    THEN (evidence #> '{deduplication,last_ts_epoch}')::numeric END AS last_epoch
+    ), window_bounds AS (
+        SELECT CASE WHEN window_epoch = trunc(window_epoch) AND window_epoch BETWEEN min_epoch AND max_epoch
+                    THEN window_epoch
+                    WHEN alert_epoch BETWEEN min_epoch AND max_epoch THEN alert_epoch END AS window_start,
+               CASE WHEN window_seconds = trunc(window_seconds) AND window_seconds BETWEEN 1 AND max_epoch - min_epoch
+                    THEN window_seconds ELSE 300 END AS duration_sec,
+               first_epoch, last_epoch,
+               first_epoch >= min_epoch AND first_epoch = trunc(first_epoch)
+                   AND last_epoch BETWEEN first_epoch AND max_epoch
+                   AND last_epoch = trunc(last_epoch) AS valid_dedup
+        FROM parsed
+        CROSS JOIN (VALUES (-62135596800::bigint, 253402300799::bigint)) AS utc(min_epoch, max_epoch)
+    ), bounds AS (
+        -- Include the representative window and the full incident before checking Loki's range.
+        SELECT CASE WHEN valid_dedup THEN least(window_start, first_epoch)
+                    ELSE window_start END AS range_start,
+               (CASE WHEN valid_dedup THEN greatest(window_start, last_epoch)
+                     ELSE window_start END) + duration_sec AS range_end
+        FROM window_bounds
+    ), checked AS (
+        -- These are the whole seconds that fit in signed int64 nanoseconds.
+        SELECT range_start, range_end,
+               range_start BETWEEN min_loki_epoch AND max_loki_epoch
+                   AND range_end BETWEEN min_loki_epoch AND max_loki_epoch
+                   AND range_start < range_end AS supported
+        FROM bounds
+        CROSS JOIN (VALUES (-9223372036::bigint, 9223372036::bigint)) AS loki(min_loki_epoch, max_loki_epoch)
+    )
+    SELECT CASE WHEN supported THEN range_start::bigint END,
+           CASE WHEN supported THEN range_end::bigint END
+    FROM checked;
+$$;

@@ -121,6 +121,13 @@ Trường `evidence` chứa bối cảnh giúp kỹ sư vận hành hiểu **t�
 | `features` | Giá trị các đặc trưng chính tại cửa sổ này (snapshot). | ✅ |
 | `detector_detail` | Điểm, ngưỡng, phương pháp, phiên bản (`detector_version`), cùng `top_features` và `constant_break_features` nếu detector tính được. Xem [Evidence Schema](evidence_schema.md). | ✅ |
 | `context` | Bối cảnh xung quanh: template phổ biến nhất, node bị ảnh hưởng, cửa sổ kế cận có cảnh báo không. | ⬚ |
+| `deduplication` | Alert Engine ghi `first_ts_epoch` và `last_ts_epoch` (epoch giây ở đầu cửa sổ), `occurrence_count`, `window_timestamps` và thông tin gộp cảnh báo. | ⬚ |
+
+Với alert gộp theo PR #95, khoảng truy xuất Loki từ `deduplication.first_ts_epoch` đến `deduplication.last_ts_epoch + window.duration_sec`. P6 và P7 dùng cùng cách tính với H11 cho Evidence hợp lệ, bao gồm cả cửa sổ đại diện khi nó nằm ngoài hai mốc dedup. `deduplication.duration_sec` đo khoảng cách giữa hai mốc đầu cửa sổ. Với ba cửa sổ 5 phút liên tiếp, giá trị này là 600 giây và khoảng truy xuất dài 900 giây.
+
+Nếu thiếu mốc dedup, mốc sai kiểu hoặc đảo thứ tự, dashboard dùng một cửa sổ. Mốc đầu ưu tiên `evidence.window.ts_epoch` hợp lệ rồi mới dùng `alerts.ts_epoch`. Dashboard dùng 300 giây khi `window.duration_sec` thiếu hoặc không hợp lệ.
+
+Khoảng truy xuất Loki là `[start, end)`. Cả hai mốc giây nguyên phải nằm trong `[-9223372036, 9223372036]` để biểu diễn được bằng nanosecond int64 mà Loki 2.9.2 đọc. Nếu toàn bộ khoảng không biểu diễn được, P7 vẫn tra cứu alert và Evidence theo ID. Link từ P6 bỏ tham số thời gian và P7 không tạo link Loki.
 
 ---
 
