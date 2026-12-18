@@ -1,0 +1,73 @@
+{
+  "uid": "p8-log-exploration",
+  "title": "P8 · Tìm kiếm log",
+  "tags": ["p8", "loki"],
+  "schemaVersion": 40,
+  "version": 1,
+  "timezone": "utc",
+  "editable": false,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "logql",
+        "label": "LogQL",
+        "type": "textbox",
+        "description": "Nhập truy vấn trả về dòng log rồi nhấn Enter. Ví dụ: {source=\"bgl\", severity=\"FATAL\"} |= \"machine check\"",
+        "query": "{source=\"bgl\"}",
+        "current": {
+          "text": "{source=\"bgl\"}",
+          "value": "{source=\"bgl\"}"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Kết quả tìm kiếm",
+      "description": "Tối đa 500 dòng mới nhất trong khoảng UTC đã chọn. Với BGL lịch sử, đặt khoảng thời gian theo ngày xảy ra sự kiện.",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "vnpt-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "vnpt-loki"
+          },
+          "editorMode": "code",
+          "expr": "${logql:raw}",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ]
+}
