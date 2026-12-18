@@ -140,3 +140,25 @@ def test_iso_utc_does_not_use_fromtimestamp(monkeypatch):
     monkeypatch.setattr(links, "datetime", _NoFromTimestamp)
     q = build_loki_query(base_alert(ts_epoch=-86400, evidence=None))
     assert q["start"] == "1969-12-31T00:00:00Z"
+
+
+def test_alert_ts_out_of_utc_range_still_uses_valid_dedup():
+    # Review #105 (Kiệt): không có window.ts_epoch, alerts.ts_epoch ngoài khoảng UTC,
+    # nhưng dedup hợp lệ -> giống SQL (least/greatest bỏ qua NULL): [first, last + 300).
+    alert = {
+        "source": "bgl",
+        "ts_epoch": 253402300800,
+        "evidence": {"deduplication": {"first_ts_epoch": 1118765100, "last_ts_epoch": 1118766000}},
+    }
+    q = build_loki_query(alert)
+    assert (q["start_epoch"], q["end_epoch"]) == (1118765100, 1118766300)
+
+
+def test_no_valid_start_and_no_valid_dedup_raises():
+    alert = {
+        "source": "bgl",
+        "ts_epoch": 253402300800,
+        "evidence": {"deduplication": {"first_ts_epoch": 1118766000, "last_ts_epoch": 1118765100}},
+    }
+    with pytest.raises(ValueError):
+        build_loki_query(alert)

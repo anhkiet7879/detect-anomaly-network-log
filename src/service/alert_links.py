@@ -58,7 +58,8 @@ def build_loki_query(alert: Mapping[str, Any]) -> Dict[str, Any]:
 
     Khoảng thời gian [start, end) — cùng quy tắc với `alert_loki_bounds`:
     - Đầu cửa sổ đại diện: evidence.window.ts_epoch nếu là giây nguyên trong khoảng UTC,
-      nếu không thì alerts.ts_epoch (cũng phải hợp lệ).
+      nếu không thì alerts.ts_epoch. Cả hai không hợp lệ -> không có đầu cửa sổ; khi đó chỉ
+      dedup hợp lệ mới cho ra khoảng [first, last + duration) (như least/greatest bỏ qua NULL bên SQL).
     - Độ dài cửa sổ: evidence.window.duration_sec nếu là giây nguyên >= 1, nếu không 300 s.
     - Dedup hợp lệ (first/last nguyên, first <= last, trong khoảng UTC): bao cả cửa sổ đại diện
       lẫn toàn bộ sự cố: [min(window, first), max(window, last) + duration).
@@ -78,7 +79,9 @@ def build_loki_query(alert: Mapping[str, Any]) -> Dict[str, Any]:
     if not _in_range(window_start, MIN_UTC_EPOCH, MAX_UTC_EPOCH):
         window_start = _whole_seconds(alert.get("ts_epoch"))
         if not _in_range(window_start, MIN_UTC_EPOCH, MAX_UTC_EPOCH):
-            raise ValueError("Không có mốc thời gian hợp lệ cho alert")
+            # Chưa kết luận ở đây: SQL dùng least/greatest (bỏ qua NULL), nên dedup hợp lệ
+            # vẫn cho ra khoảng dù không có đầu cửa sổ hợp lệ (review #105 của Kiệt).
+            window_start = None
 
     duration = _whole_seconds(window.get("duration_sec"))
     if not _in_range(duration, 1, MAX_UTC_EPOCH - MIN_UTC_EPOCH):
@@ -87,11 +90,16 @@ def build_loki_query(alert: Mapping[str, Any]) -> Dict[str, Any]:
     first = _whole_seconds(dedup.get("first_ts_epoch"))
     last = _whole_seconds(dedup.get("last_ts_epoch"))
     if _in_range(first, MIN_UTC_EPOCH, MAX_UTC_EPOCH) and _in_range(last, first, MAX_UTC_EPOCH):
-        start = min(window_start, first)
-        end = max(window_start, last) + duration
-    else:
+        if window_start is None:
+            start, end = first, last + duration
+        else:
+            start = min(window_start, first)
+            end = max(window_start, last) + duration
+    elif window_start is not None:
         start = window_start
         end = window_start + duration
+    else:
+        raise ValueError("Không có mốc thời gian hợp lệ cho alert")
 
     if not (
         _in_range(start, MIN_LOKI_EPOCH, MAX_LOKI_EPOCH)

@@ -30,7 +30,9 @@ ALERT_EPOCHS = [1118765100, 0, 253402300799, 253402300800, 9223372036, 922337203
 
 
 def _cases():
-    for win_ts, dur, dd, alert_ts in itertools.product(EPOCHS[:10], DURATIONS, DEDUP, ALERT_EPOCHS[:3]):
+    # Dùng đủ ALERT_EPOCHS (kể cả 253402300800 ngoài khoảng UTC) để thử nhánh dedup khi
+    # không có đầu cửa sổ hợp lệ (review #105 của Kiệt).
+    for win_ts, dur, dd, alert_ts in itertools.product(EPOCHS[:10], DURATIONS, DEDUP, ALERT_EPOCHS):
         yield win_ts, dur, dd, alert_ts
     for win_ts, alert_ts in itertools.product(EPOCHS, ALERT_EPOCHS):
         yield win_ts, 300, None, alert_ts
