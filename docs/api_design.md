@@ -68,9 +68,11 @@ Trả đủ 16 trường K3 + 4 cột feedback (`status`, `operator_label`, `ope
 
 - `playbook`: nội dung playbook theo `playbook_id`, lấy qua bộ nạp K9 (`src/alert/playbook_loader.py`). Bỏ `file_path` khỏi phản hồi. Trả `null` nếu bộ nạp chưa có trong code (K9 #88/#89 chưa merge), playbook lỗi định dạng, hoặc không có `playbook_id` đó. Alert vẫn được trả bình thường.
 - `loki_query`: câu LogQL `{source="<source>"}` + `start` (gồm) / `end` (không gồm), dạng ISO UTC và epoch giây. Khoảng thời gian:
-  - Alert một cửa sổ: `[evidence.window.ts_epoch, + evidence.window.duration_sec)`.
-  - Alert đã gộp (K7, có `evidence.deduplication`): từ `first_ts_epoch` tới `last_ts_epoch + evidence.window.duration_sec`.
-  - Thiếu evidence: `[ts_epoch, ts_epoch + 300)`.
+  - Cùng quy tắc với hàm SQL `public.alert_loki_bounds` mà dashboard P6/P7 dùng (`tests/test_alert_links_sql_parity.py` so khớp hai bên).
+  - Đầu cửa sổ: `evidence.window.ts_epoch` nếu là giây nguyên hợp lệ, nếu không dùng `alerts.ts_epoch`. Nếu cả hai đều không hợp lệ nhưng dedup hợp lệ thì dùng khoảng dedup (giống `least`/`greatest` bỏ qua NULL bên SQL); không có cả ba thì `loki_query = null`.
+  - Độ dài: `evidence.window.duration_sec` nếu là giây nguyên >= 1; thiếu, sai kiểu hoặc có phần thập phân (300.5) thì dùng 300 (không cắt phần thập phân).
+  - Alert đã gộp (K7, `evidence.deduplication` có `first_ts_epoch <= last_ts_epoch`, đều là giây nguyên): `[min(đầu cửa sổ, first), max(đầu cửa sổ, last) + duration)`. Dedup sai kiểu/đảo thứ tự thì dùng một cửa sổ.
+  - Cả `start_epoch` và `end_epoch` phải nằm trong `[-9223372036, 9223372036]` (nanosecond int64 của Loki, khoảng 1677–2262). Ngoài khoảng (ví dụ mốc năm 9999) thì `loki_query = null`, alert vẫn trả 200.
   - `source` phải khớp `^[A-Za-z0-9_-]{1,40}$`, nếu không thì `loki_query = null` (tránh chèn điều kiện vào LogQL).
 
 Kỹ sư dán `logql` vào Grafana Explore, đặt khoảng thời gian **ở chế độ UTC** (xem bẫy lệch 7 tiếng trong `docs/loki_logql.md`). Với cửa sổ có hàng chục nghìn dòng, thêm bộ lọc như `severity="FATAL"` hoặc `|= "..."` để Grafana không cắt ở 1.000 dòng.
