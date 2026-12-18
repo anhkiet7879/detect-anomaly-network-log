@@ -255,3 +255,60 @@ def test_predict_all_empty_train_validates_missing_features():
     )
     with pytest.raises(ValueError, match="NaN|Inf"):
         det.predict(nan_test)
+
+
+@pytest.mark.parametrize("ignore_empty_windows", [True, False])
+def test_predict_uses_strict_gt_at_threshold_for_constant_train(ignore_empty_windows):
+    train_df = pd.DataFrame(
+        {
+            "f_n_logs": [100] * 60,
+            "f_n_nodes": [15] * 60,
+            "f_sev_INFO": [90] * 60,
+            "f_sev_FATAL": [0] * 60,
+        }
+    )
+    det = IsolationForestDetector(
+        features=FEATURES,
+        contamination=0.01,
+        random_state=42,
+        n_estimators=50,
+        score_quantile=0.99,
+        ignore_empty_windows=ignore_empty_windows,
+    ).fit(train_df)
+
+    test_df = pd.DataFrame(
+        {
+            "f_n_logs": [100, 100],
+            "f_n_nodes": [15, 15],
+            "f_sev_INFO": [90, 90],
+            "f_sev_FATAL": [0, 0],
+        }
+    )
+    y_pred, scores = det.predict(test_df)
+
+    assert np.allclose(scores, det.threshold_)
+    assert y_pred.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize("ignore_empty_windows", [True, False])
+def test_predict_exact_threshold_tie_is_not_flagged(ignore_empty_windows):
+    det = _fit_dense_detector(ignore_empty_windows=ignore_empty_windows)
+    window_df = pd.DataFrame(
+        {
+            "f_n_logs": [100],
+            "f_n_nodes": [15],
+            "f_sev_INFO": [90],
+            "f_sev_FATAL": [0],
+        }
+    )
+    _, scores = det.predict(window_df)
+    det.threshold_ = float(scores[0])
+
+    y_tie, scores_tie = det.predict(window_df)
+    assert scores_tie[0] == det.threshold_
+    assert y_tie[0] == 0
+
+    det.threshold_ = float(scores[0]) - 1e-12
+    y_above, _ = det.predict(window_df)
+    assert y_above[0] == 1
+

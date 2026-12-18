@@ -78,15 +78,13 @@ ALERT_TYPE_LABELS: Dict[str, str] = {
     "IF_TEMPLATE_DRIFT": "Dịch chuyển phân bố mẫu log (IF)",
 }
 
-# Nhóm alert_type dùng điều kiện so sánh ngưỡng bao gồm (>=)
+# Nhóm alert_type Rule dùng điều kiện so sánh ngưỡng bao gồm (>=)
 GTE_THRESHOLD_ALERT_TYPES = frozenset(
     {
         "RULE_FATAL_LOG",
         "RULE_ERROR_SPIKE",
         "NEW_TEMPLATE",
         "RARE_TEMPLATE_BURST",
-        "IF_MULTIVARIATE",
-        "IF_TEMPLATE_DRIFT",
     }
 )
 
