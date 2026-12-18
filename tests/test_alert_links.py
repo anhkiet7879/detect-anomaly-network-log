@@ -162,3 +162,39 @@ def test_no_valid_start_and_no_valid_dedup_raises():
     }
     with pytest.raises(ValueError):
         build_loki_query(alert)
+
+
+# Review #105 (Khang): số thập phân trong JSONB phải được so sánh chính xác như numeric bên SQL.
+@pytest.mark.parametrize("raw", ["1118765100.00000001", "1118765099.99999999"])
+def test_high_precision_window_epoch_is_not_whole_second(raw):
+    import json
+    evidence = json.loads('{"window": {"ts_epoch": %s, "duration_sec": 300}}' % raw,
+                          parse_float=__import__("decimal").Decimal)
+    q = build_loki_query({"source": "bgl", "ts_epoch": 1118765400, "evidence": evidence})
+    assert (q["start_epoch"], q["end_epoch"]) == (1118765400, 1118765700)
+
+
+def test_high_precision_duration_falls_back_to_300():
+    from decimal import Decimal
+    evidence = {"window": {"ts_epoch": 1118765400, "duration_sec": Decimal("600.00000000000001")}}
+    q = build_loki_query({"source": "bgl", "ts_epoch": 1118765400, "evidence": evidence})
+    assert q["end_epoch"] - q["start_epoch"] == 300
+
+
+@pytest.mark.parametrize("raw", ["1118765100.0", "1118765100.000000000000", "1.1187651E+9"])
+def test_decimal_whole_values_accepted(raw):
+    from decimal import Decimal
+    evidence = {"window": {"ts_epoch": Decimal(raw), "duration_sec": Decimal("300.0")}}
+    q = build_loki_query({"source": "bgl", "ts_epoch": 0, "evidence": evidence})
+    assert (q["start_epoch"], q["end_epoch"]) == (1118765100, 1118765400)
+
+
+def test_jsonb_loads_keeps_digits_and_plain_numbers_restores_float():
+    from decimal import Decimal
+
+    from src.service.alert_links import JSONB_LOADS, plain_json_numbers
+    ev = JSONB_LOADS('{"a": 1118765100.00000001, "b": [300, 2.5], "c": {"d": "x"}}')
+    assert ev["a"] == Decimal("1118765100.00000001") and isinstance(ev["b"][0], int)
+    plain = plain_json_numbers(ev)
+    assert plain == {"a": 1118765100.0, "b": [300, 2.5], "c": {"d": "x"}}
+    assert type(plain["a"]) is float and type(plain["b"][0]) is int

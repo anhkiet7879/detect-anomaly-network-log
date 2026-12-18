@@ -7,9 +7,12 @@ Cách tính khoảng thời gian ĐỒNG BỘ với hàm SQL `public.alert_loki_
 (database/init.sql, PR #103) mà dashboard P6/P7 dùng, để API và Grafana mở cùng một khoảng log.
 """
 
+import functools
+import json
 import math
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from numbers import Real
 from typing import Any, Dict, Mapping, Optional
 
@@ -28,6 +31,22 @@ MAX_LOKI_EPOCH = 9_223_372_036
 
 _EPOCH0 = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
+# Đọc JSONB với số thập phân dạng Decimal (review #105 của Khang): json.loads mặc định đổi
+# 1118765100.00000001 thành float 1118765100.0 nên bị nhận nhầm là giây nguyên, trong khi
+# PostgreSQL so sánh bằng numeric chính xác. Repository dùng loader này khi đọc chi tiết alert.
+JSONB_LOADS = functools.partial(json.loads, parse_float=Decimal)
+
+
+def plain_json_numbers(value: Any) -> Any:
+    """Đổi Decimal (từ JSONB_LOADS) về float như json.loads mặc định, để API trả evidence như cũ."""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {key: plain_json_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain_json_numbers(item) for item in value]
+    return value
+
 
 def _iso_utc(epoch: int) -> str:
     # Không dùng datetime.fromtimestamp: trên Windows nó ném OSError với mốc âm/rất lớn
@@ -39,6 +58,11 @@ def _whole_seconds(value: Any) -> Optional[int]:
     """Số giây NGUYÊN hoặc None. Giống `jsonb_typeof = 'number' AND x = trunc(x)` bên SQL:
     bool, chuỗi, NaN/Inf và số có phần thập phân (300.5) đều coi là không hợp lệ,
     KHÔNG cắt phần thập phân như bản cũ."""
+    if isinstance(value, Decimal):
+        # Decimal giữ nguyên chữ số trong JSONB -> so sánh chính xác như numeric bên SQL.
+        if not value.is_finite() or value != value.to_integral_value():
+            return None
+        return int(value)
     if isinstance(value, bool) or not isinstance(value, Real):
         return None
     if isinstance(value, int):

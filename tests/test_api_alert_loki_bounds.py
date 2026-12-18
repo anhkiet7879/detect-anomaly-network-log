@@ -4,6 +4,7 @@ Tách file riêng để không đụng tests/test_api_alert_detail.py (nhánh T5
 """
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -63,6 +64,13 @@ ROWS = [
             "deduplication": {"first_ts_epoch": 1118765100, "last_ts_epoch": 1118766000},
         },
     ),
+    # Evidence như AlertRepository đọc bằng JSONB_LOADS (review #105 của Khang).
+    make_row(
+        "high-precision",
+        1118765400,
+        {"window": {"ts_epoch": Decimal("1118765100.00000001"), "duration_sec": 300},
+         "score_detail": [Decimal("0.75"), 2]},
+    ),
 ]
 
 
@@ -94,3 +102,13 @@ def test_fractional_duration_uses_default_window(client):
 def test_dedup_window_end_inclusive_of_last_window(client):
     q = client.get("/alerts/dedup").json()["loki_query"]
     assert q["start"] == "2005-06-14T16:05:00Z" and q["end"] == "2005-06-14T16:25:00Z"
+
+
+def test_high_precision_epoch_not_rounded_and_evidence_stays_numeric(client):
+    body = client.get("/alerts/high-precision").json()
+    q = body["loki_query"]
+    # window.ts_epoch có phần thập phân -> không hợp lệ -> dùng alerts.ts_epoch, như SQL alert_loki_bounds.
+    assert (q["start_epoch"], q["end_epoch"]) == (1118765400, 1118765700)
+    # API vẫn trả số JSON (không thành chuỗi "1118765100.00000001").
+    assert body["evidence"]["window"]["ts_epoch"] == 1118765100.0
+    assert body["evidence"]["score_detail"] == [0.75, 2]

@@ -7,7 +7,7 @@ from typing import Literal, Optional
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from src.service.alert_links import build_loki_query
+from src.service.alert_links import build_loki_query, plain_json_numbers
 from src.service.playbooks import PlaybookProvider, get_playbook_provider
 from src.service.repository import AlertFilters, AlertRepository, get_alert_repository
 from src.service.schemas import AlertDetail, AlertListResponse, FeedbackRequest
@@ -83,6 +83,8 @@ def _to_detail(row: dict, playbooks: PlaybookProvider) -> AlertDetail:
     except (ValueError, KeyError, TypeError, OverflowError, OSError):
         # Dữ liệu thời gian không dựng được khoảng Loki hợp lệ: vẫn trả alert, chỉ bỏ link log.
         loki_query = None
+    # evidence đọc bằng Decimal chỉ để tính khoảng Loki chính xác; trả ra API như số JSON thường.
+    row = {**row, "evidence": plain_json_numbers(row.get("evidence"))}
     return AlertDetail(**row, playbook=playbook, loki_query=loki_query)
 
 

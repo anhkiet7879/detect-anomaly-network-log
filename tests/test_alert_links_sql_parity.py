@@ -13,9 +13,10 @@ import os
 
 import pytest
 
-from src.service.alert_links import build_loki_query
+from src.service.alert_links import JSONB_LOADS, build_loki_query
 
 psycopg = pytest.importorskip("psycopg")
+from psycopg.types.json import set_json_loads  # noqa: E402
 DSN = os.environ.get("N310_TEST_PG_DSN")
 pytestmark = pytest.mark.skipif(not DSN, reason="Chưa đặt N310_TEST_PG_DSN")
 
@@ -27,6 +28,11 @@ DEDUP = [None, (1118765100, 1118766000), (1118766000, 1118765100), (1118764800, 
          ("1118765100", 1118766000), (1118765100, 253402300799), (-9223372036, 9223372036),
          (1118764200, 1118764500), (1118766600, 1118767200)]
 ALERT_EPOCHS = [1118765100, 0, 253402300799, 253402300800, 9223372036, 9223372037, -9223372037]
+# JSON viết tay có số thập phân nhiều chữ số hơn float64 giữ được (review #105 của Khang):
+# json.loads mặc định làm tròn thành số nguyên, PostgreSQL thì không.
+RAW_NUMBERS = ["1118765100.00000001", "1118765099.99999999", "1118765100.000000000000",
+               "1.1187651E+9", "11187651000E-1", "1118765100.5"]
+RAW_DURATIONS = ["600.00000000000001", "299.99999999999999", "300.000", "3E+2"]
 
 
 def _cases():
@@ -50,6 +56,18 @@ def _evidence(win_ts, dur, dd):
     return ev
 
 
+def _raw_payloads():
+    """Chuỗi JSON thô (không qua json.dumps) để giữ nguyên chữ số."""
+    for num in RAW_NUMBERS:
+        yield '{"window": {"ts_epoch": %s, "duration_sec": 300}}' % num
+        yield ('{"window": {"ts_epoch": 1118765400}, "deduplication": '
+               '{"first_ts_epoch": %s, "last_ts_epoch": 1118766000}}' % num)
+        yield ('{"window": {"ts_epoch": 1118765400}, "deduplication": '
+               '{"first_ts_epoch": 1118764800, "last_ts_epoch": %s}}' % num)
+    for dur in RAW_DURATIONS:
+        yield '{"window": {"ts_epoch": 1118765400, "duration_sec": %s}}' % dur
+
+
 def _python_bounds(alert_ts, evidence):
     try:
         q = build_loki_query({"source": "bgl", "ts_epoch": alert_ts, "evidence": evidence})
@@ -63,11 +81,15 @@ def test_python_matches_sql_alert_loki_bounds():
         exists = conn.execute("SELECT to_regproc('public.alert_loki_bounds') IS NOT NULL").fetchone()[0]
         if not exists:
             pytest.skip("DB chưa có hàm alert_loki_bounds (PR #103)")
+        set_json_loads(JSONB_LOADS, conn)  # đọc JSONB giống AlertRepository
+        payloads = [(json.dumps(_evidence(win_ts, dur, dd)), alert_ts)
+                    for win_ts, dur, dd, alert_ts in _cases()]
+        payloads += [(raw, alert_ts) for raw in _raw_payloads() for alert_ts in (1118765400, 253402300800)]
         mismatches = []
         n = 0
-        for win_ts, dur, dd, alert_ts in _cases():
-            payload = json.dumps(_evidence(win_ts, dur, dd))
-            evidence = json.loads(payload)  # giống bản ghi JSONB đọc từ PostgreSQL
+        for payload, alert_ts in payloads:
+            # Đọc evidence qua PostgreSQL (không json.loads phía Python) để giữ đúng đường dữ liệu của API.
+            evidence = conn.execute("SELECT %s::jsonb", (payload,)).fetchone()[0]
             sql = conn.execute(
                 "SELECT start_epoch, end_epoch FROM public.alert_loki_bounds(%s::bigint, %s::jsonb)",
                 (alert_ts, payload),
