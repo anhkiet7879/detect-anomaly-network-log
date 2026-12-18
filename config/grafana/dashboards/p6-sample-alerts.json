@@ -1,13 +1,13 @@
 {
   "uid": "p6-sample-alerts",
-  "title": "P6 - Cảnh báo mẫu",
-  "description": "Dữ liệu tổng hợp dùng để kiểm thử kết nối PostgreSQL và bộ lọc Grafana.",
+  "title": "P6 - Tổng quan cảnh báo",
+  "description": "Tổng quan bản ghi cảnh báo trong PostgreSQL. Một alert đã gộp được tính một lần.",
   "schemaVersion": 40,
-  "version": 1,
+  "version": 2,
   "timezone": "utc",
   "time": {
-    "from": "2026-11-30T00:00:00.000Z",
-    "to": "2026-12-01T00:00:00.000Z"
+    "from": "now-24h",
+    "to": "now"
   },
   "templating": {
     "list": [
@@ -24,7 +24,7 @@
         "multi": true,
         "includeAll": true,
         "allowCustomValue": false,
-        "allValue": "",
+        "allValue": "NULL",
         "current": {
           "text": "All",
           "value": "$__all"
@@ -38,12 +38,12 @@
           "type": "grafana-postgresql-datasource",
           "uid": "vnpt-postgres"
         },
-        "query": "SELECT DISTINCT severity FROM public.alerts ORDER BY severity",
+        "query": "SELECT severity FROM (VALUES ('LOW', 1), ('MEDIUM', 2), ('HIGH', 3), ('CRITICAL', 4)) AS levels(severity, position) ORDER BY position",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
         "allowCustomValue": false,
-        "allValue": "",
+        "allValue": "NULL",
         "current": {
           "text": "All",
           "value": "$__all"
@@ -53,9 +53,9 @@
   },
   "panels": [
     {
-      "id": 1,
-      "type": "table",
-      "title": "Cảnh báo mẫu",
+      "id": 2,
+      "type": "stat",
+      "title": "Tổng cảnh báo",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "vnpt-postgres"
@@ -63,8 +63,466 @@
       "gridPos": {
         "x": 0,
         "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
+        }
+      ],
+      "description": "Đếm bản ghi cảnh báo theo bộ lọc. Một alert đã gộp được tính một lần."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Đang mở · OPEN",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#56A64B"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE a.status = 'OPEN') AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Mức HIGH",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9830"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE a.severity = 'HIGH') AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Mức CRITICAL",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2495C"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE a.severity = 'CRITICAL') AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Cảnh báo theo thời gian",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 11,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 75,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisLabel": "Cảnh báo"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(floor(a.ts_epoch::numeric / 300) * 300) AS \"time\", COUNT(*) AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE)\nGROUP BY 1\nORDER BY 1;"
+        }
+      ],
+      "description": "Số bản ghi trong mỗi khoảng 5 phút theo UTC."
+    },
+    {
+      "id": 7,
+      "type": "piechart",
+      "title": "Phân bố severity",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 11,
+        "y": 4,
+        "w": 6,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LOW"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MEDIUM"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FADE2A"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HIGH"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CRITICAL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom",
+          "displayMode": "table",
+          "values": [
+            "value"
+          ]
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE a.severity = 'LOW') AS \"LOW\",\n       COUNT(*) FILTER (WHERE a.severity = 'MEDIUM') AS \"MEDIUM\",\n       COUNT(*) FILTER (WHERE a.severity = 'HIGH') AS \"HIGH\",\n       COUNT(*) FILTER (WHERE a.severity = 'CRITICAL') AS \"CRITICAL\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Cảnh báo theo detector",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 17,
+        "y": 4,
+        "w": 7,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          },
+          "fieldMinMax": false
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "namePlacement": "top",
+        "displayMode": "basic",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 38,
+        "valueMode": "text",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.detector AS \"Detector\", COUNT(*) AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE)\nGROUP BY a.detector\nORDER BY COUNT(*) DESC, a.detector;"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "rowsToFields",
+          "options": {}
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Danh sách cảnh báo",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
         "w": 24,
-        "h": 18
+        "h": 14
       },
       "fieldConfig": {
         "defaults": {},
@@ -82,6 +540,10 @@
               {
                 "id": "displayName",
                 "value": "Thời gian (UTC)"
+              },
+              {
+                "id": "custom.width",
+                "value": 183
               }
             ]
           },
@@ -99,6 +561,10 @@
                     "url": "${__data.fields[\"detail_url\"]:raw}"
                   }
                 ]
+              },
+              {
+                "id": "custom.width",
+                "value": 200
               }
             ]
           },
@@ -111,6 +577,134 @@
               {
                 "id": "custom.hidden",
                 "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "LOW": {
+                        "text": "LOW",
+                        "color": "#5794F2"
+                      },
+                      "MEDIUM": {
+                        "text": "MEDIUM",
+                        "color": "#FADE2A"
+                      },
+                      "HIGH": {
+                        "text": "HIGH",
+                        "color": "#FF9830"
+                      },
+                      "CRITICAL": {
+                        "text": "CRITICAL",
+                        "color": "#F2495C"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 104
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "title"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 302
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 88
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "detector"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alert_type"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 182
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "score"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 82
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "threshold"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 98
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 96
               }
             ]
           }
@@ -130,9 +724,10 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n    to_timestamp(CASE WHEN a.ts_epoch BETWEEN -62135596800 AND 253402300799 THEN a.ts_epoch END) AS \"time\",\n    a.source,\n    a.severity,\n    a.detector,\n    a.alert_type,\n    a.title,\n    a.score,\n    a.threshold,\n    a.status,\n    a.alert_id,\n    '/d/p7-alert-detail?var-alert_id=' || regexp_replace(encode(convert_to(a.alert_id, 'UTF8'), 'hex'), '([0-9a-f]{2})', '%\\1', 'g')\n        || CASE WHEN bounds.start_epoch IS NOT NULL\n                THEN '&from=' || (bounds.start_epoch * 1000)::text\n                     || '&to=' || (bounds.end_epoch * 1000)::text\n                ELSE '' END AS detail_url\nFROM public.alerts AS a\nCROSS JOIN LATERAL public.alert_loki_bounds(a.ts_epoch, a.evidence) AS bounds\nWHERE $__unixEpochFilter(a.ts_epoch)\n  AND a.source = ANY (ARRAY[${source:sqlstring}]::text[])\n  AND a.severity = ANY (ARRAY[${severity:sqlstring}]::text[])\nORDER BY a.ts_epoch DESC, a.alert_id DESC\nLIMIT 200;"
+          "rawSql": "SELECT\n    to_timestamp(CASE WHEN a.ts_epoch BETWEEN -62135596800 AND 253402300799 THEN a.ts_epoch END) AS \"time\",\n    a.source,\n    a.severity,\n    a.detector,\n    a.alert_type,\n    a.title,\n    a.score,\n    a.threshold,\n    a.status,\n    a.alert_id,\n    '/d/p7-alert-detail?var-alert_id=' || regexp_replace(encode(convert_to(a.alert_id, 'UTF8'), 'hex'), '([0-9a-f]{2})', '%\\1', 'g')\n        || CASE WHEN bounds.start_epoch IS NOT NULL\n                THEN '&from=' || (bounds.start_epoch * 1000)::text\n                     || '&to=' || (bounds.end_epoch * 1000)::text\n                ELSE '' END AS detail_url\nFROM public.alerts AS a\nCROSS JOIN LATERAL public.alert_loki_bounds(a.ts_epoch, a.evidence) AS bounds\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE)\nORDER BY a.ts_epoch DESC, a.alert_id DESC\nLIMIT 200;"
         }
-      ]
+      ],
+      "description": "Tối đa 200 bản ghi mới nhất theo bộ lọc. Chọn ID để mở chi tiết trong P7."
     }
   ]
 }

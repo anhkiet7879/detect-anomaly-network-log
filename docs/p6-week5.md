@@ -1,8 +1,14 @@
-# P6 tuần 5 · Bảng cảnh báo mẫu
+# P6 · Tổng quan cảnh báo
 
 Dashboard đọc trực tiếp `public.alerts` qua datasource `vnpt-postgres`.
-Bảng dùng UTC, giữ `alert_id` để P7 tra chi tiết theo khóa chính, và sắp xếp
-theo `ts_epoch DESC, alert_id DESC` trước khi lấy tối đa 200 dòng.
+Bốn KPI đếm tổng cảnh báo, trạng thái `OPEN`, mức `HIGH` và mức `CRITICAL`.
+Các biểu đồ hiển thị số bản ghi theo khoảng 5 phút, phân bố severity và số
+cảnh báo theo detector. Một bản ghi đã gộp được tính một lần. Số cửa sổ
+trước khi gộp nằm trong `evidence.deduplication.occurrence_count` của P7.
+
+Các KPI và biểu đồ dùng toàn bộ bản ghi khớp bộ lọc. Bảng sắp xếp theo
+`ts_epoch DESC, alert_id DESC` rồi lấy tối đa 200 dòng. UID dashboard vẫn
+là `p6-sample-alerts`.
 
 ## Chạy trong worktree P6
 
@@ -54,12 +60,13 @@ tạo và kiểm tra bản ghi, dùng ID xác định trước và đánh dấu 
 trong `evidence.context`. Seed dùng một transaction, bind tham số PostgreSQL
 và bỏ qua khóa chính đã tồn tại. Lần chạy thứ hai trên cùng volume ghi 0 dòng.
 
-Hai biến query `source` và `severity` lấy giá trị từ PostgreSQL, hỗ trợ
-chọn nhiều và để trống Custom all value. Grafana mở rộng All thành danh
-sách giá trị của biến. Định dạng `:sqlstring` tạo SQL literals và nhân đôi
-dấu nháy đơn trong giá trị. Các literal được đưa vào mảng `text[]` để so
-sánh bằng `ANY`. Macro `$__unixEpochFilter(a.ts_epoch)` dùng epoch giây
-từ time picker. Giữ range mặc định ngày 30/11/2026 để thấy fixture ngay.
+Hai biến `source` và `severity` hỗ trợ chọn một giá trị, nhiều giá trị
+hoặc All. Source lấy từ PostgreSQL. Severity dùng bốn mức theo schema.
+`:sqlstring` trích dẫn các lựa chọn và nhân đôi dấu nháy đơn. Giá trị
+All được cấu hình là SQL `NULL` để bỏ qua điều kiện của biến đó, kể cả
+khi bảng trống. Tất cả panel lấy cùng khoảng `[from, to)` theo epoch
+giây UTC từ time picker. Mặc định là 24 giờ gần nhất. Khi xem fixture
+tuần 5, chọn khoảng UTC ngày 30/11/2026.
 
 ## Kiểm tra lại
 
@@ -81,8 +88,17 @@ từ time picker. Giữ range mặc định ngày 30/11/2026 để thấy fixtur
    `python -m pytest -q`, `git diff --check` và so sánh container,
    cổng, mạng và volume của các project cũ trước và sau.
 
-P7 có thể thêm Data Link từ `alert_id` tới biến `var-alert_id` khi
-dashboard chi tiết có UID chính thức.
+Link `alert_id` mở đúng bản ghi trong `p7-alert-detail`. PR #103 cung cấp
+khoảng drilldown và xử lý giới hạn timestamp Loki.
+
+Trên stack P7 thử nghiệm đã xác minh, có thể chạy thêm
+`tests/test_p6_alert_overview.py`. Nạp kết quả `build_overview_fixture()`
+của module này bằng `INSERT_ALERT` từ script seed P6. Bộ fixture có 240
+alert trong khoảng 00:00–10:00 UTC ngày 29/11/2026 cùng hai alert ở ngoài
+khoảng. Bật `P6_OVERVIEW_TEST=1`, đặt `P6_TEST_POSTGRES_PORT`,
+`P6_TEST_GRAFANA_PORT` và thông tin đăng nhập của chính stack đó. Suite
+đối chiếu cả tám panel với PostgreSQL, gồm ranh giới thời gian, bộ lọc,
+giới hạn 200 dòng và thay đổi `OPEN` sang `ACK` của một fixture.
 
 ## Kết quả nghiệm thu ngày 30/11/2026
 
