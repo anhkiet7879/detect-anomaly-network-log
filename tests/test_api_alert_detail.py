@@ -6,6 +6,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 pytest.importorskip("psycopg")
+import psycopg
 
 from fastapi.testclient import TestClient
 
@@ -173,3 +174,45 @@ def test_feedback_unknown_alert_returns_404(api):
     response = client.patch("/alerts/missing/feedback", json={"status": "ACK"})
 
     assert response.status_code == 404
+
+def test_detail_postgres_error_returns_safe_503(api, monkeypatch):
+    client, repository, _ = api
+
+    def raise_db_error(*args, **kwargs):
+        raise psycopg.OperationalError(
+            "password=secret; host=db.internal"
+        )
+
+    monkeypatch.setattr(repository, "get_alert", raise_db_error)
+
+    response = client.get("/alerts/alert-1")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Không kết nối được PostgreSQL"
+    }
+    assert "secret" not in response.text
+    assert "db.internal" not in response.text
+
+
+def test_feedback_postgres_error_returns_safe_503(api, monkeypatch):
+    client, repository, _ = api
+
+    def raise_db_error(*args, **kwargs):
+        raise psycopg.OperationalError(
+            "password=secret; host=db.internal"
+        )
+
+    monkeypatch.setattr(repository, "update_feedback", raise_db_error)
+
+    response = client.patch(
+        "/alerts/alert-1/feedback",
+        json={"status": "ACK"},
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Không kết nối được PostgreSQL"
+    }
+    assert "secret" not in response.text
+    assert "db.internal" not in response.text
