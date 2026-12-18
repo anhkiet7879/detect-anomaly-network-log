@@ -1,0 +1,2 @@
+# PostgreSQL Linux init hook must keep LF on Windows checkouts.
+database/p7-grafana-role.sh text eol=lf

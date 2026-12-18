@@ -1,4 +1,4 @@
-# Use with docker-compose.yml in the p7-test project.
+# Isolated P7 test project: reuse the unified base dashboard and role provisioning.
 name: p7-test
 services:
   postgres:
@@ -7,8 +7,6 @@ services:
       P7_GRAFANA_DB_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:?Set a distinct password for p7_grafana}
     ports: !override
       - "127.0.0.1:35432:5432"
-    volumes:
-      - ./database/p7-grafana-role.sh:/docker-entrypoint-initdb.d/02-p7-grafana-role.sh:ro
 
   loki:
     command:
@@ -25,10 +23,6 @@ services:
       POSTGRES_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:?Set a distinct password for p7_grafana}
     ports: !override
       - "127.0.0.1:33000:3000"
-    volumes:
-      - ./config/grafana/provisioning/dashboards/p7.yaml:/etc/grafana/provisioning/dashboards/p7.yaml:ro
-      - ./config/grafana/dashboards/p6-sample-alerts.json:/var/lib/grafana/p7-dashboards/p6-sample-alerts.json:ro
-      - ./config/grafana/dashboards/p7-alert-detail.json:/var/lib/grafana/p7-dashboards/p7-alert-detail.json:ro
 
   api:
     # Keep default read-write POSTGRES_USER (p7_grafana is read-only for Grafana).

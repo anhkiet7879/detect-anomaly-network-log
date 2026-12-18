@@ -69,7 +69,8 @@ def live_dashboard():
 
     grafana = "http://127.0.0.1:" + os.environ["P6_TEST_GRAFANA_PORT"]
     with requests.Session() as http, psycopg.connect(
-        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]), dbname="vnpt_log_p7",
+        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]),
+        dbname=os.getenv("P6_TEST_POSTGRES_DB", "vnpt_log_p7"),
         user="p7_grafana", password=os.environ["P7_GRAFANA_DB_PASSWORD"],
         connect_timeout=5, row_factory=dict_row,
     ) as db:
@@ -156,7 +157,8 @@ def test_ack_updates_open_kpi_and_table(live_dashboard):
     assert alert_status() == "OPEN"
     opened = panel_rows(3)[0]["Cảnh báo"]
     with psycopg.connect(
-        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]), dbname="vnpt_log_p7",
+        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]),
+        dbname=os.getenv("P6_TEST_POSTGRES_DB", "vnpt_log_p7"),
         user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"],
         connect_timeout=5, autocommit=True,
     ) as db:
