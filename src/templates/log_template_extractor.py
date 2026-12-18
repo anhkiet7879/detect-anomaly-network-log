@@ -23,6 +23,7 @@ Cách dùng trong runner.py của Kiệt (mỗi fold):
     test_ids, test_new = ext.transform(test_df["message"])
     test_df["template_id"], test_df["is_new_template"] = test_ids, test_new
 """
+import os
 import time
 
 import numpy as np
@@ -33,20 +34,32 @@ from drain3.template_miner_config import TemplateMinerConfig
 EMPTY_ID = 0
 NEW_ID = -1
 EMPTY_TEMPLATE = "<EMPTY>"
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_DRAIN3_CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "drain3.ini")
 
 
 class LogTemplateExtractor:
-    def __init__(self, config_path="config/drain3.ini", full_search_strategy="fallback"):
+    def __init__(self, config_path=DEFAULT_DRAIN3_CONFIG_PATH, full_search_strategy="fallback"):
         """
         full_search_strategy (dùng khi transform):
           "never"    chỉ tìm theo cây tiền tố (nhanh nhất, dễ báo "mới" nhầm hơn)
           "fallback" tìm theo cây trước, không thấy thì so với mọi template cùng độ dài (mặc định)
           "always"   luôn so với mọi template cùng độ dài (chậm nhất)
         """
-        self.config_path = config_path
+        resolved_path = os.fspath(config_path)
+        if not resolved_path or os.path.isdir(resolved_path):
+            raise FileNotFoundError(f"Không tìm thấy file cấu hình Drain3: {config_path}")
+        if not os.path.isfile(resolved_path) and not os.path.isabs(resolved_path):
+            candidate = os.path.join(PROJECT_ROOT, resolved_path)
+            if os.path.isfile(candidate):
+                resolved_path = candidate
+        if not os.path.isfile(resolved_path):
+            raise FileNotFoundError(f"Không tìm thấy file cấu hình Drain3: {config_path}")
+
+        self.config_path = resolved_path
         self.full_search_strategy = full_search_strategy
         self.config = TemplateMinerConfig()
-        self.config.load(config_path)
+        self.config.load(resolved_path)
         self.config.profiling_enabled = False
         self.reset()
 

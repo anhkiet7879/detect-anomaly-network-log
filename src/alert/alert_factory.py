@@ -31,6 +31,9 @@ except ImportError:  # pragma: no cover
 
 from src.alert.severity import SeverityDecision, SeverityLevel, SeverityMapper
 
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_DETECTION_CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "detection.yaml")
+
 FORBIDDEN_FEATURE_PREFIXES = ("gt_",)
 FORBIDDEN_FEATURE_NAMES = frozenset({"y", "is_anomaly", "gt_is_alert", "gt_alert_type", "total_alerts_gt"})
 
@@ -340,7 +343,7 @@ class AlertFactory:
         severity_mapper: Optional[SeverityMapper] = None,
         playbook_map: Optional[Mapping[str, str]] = None,
         window_duration_sec: int = 300,
-        detection_config_path: str = "config/detection.yaml",
+        detection_config_path: str = DEFAULT_DETECTION_CONFIG_PATH,
         detector_versions: Optional[Mapping[str, str]] = None,
     ):
         self.severity_mapper = severity_mapper or SeverityMapper()
@@ -355,10 +358,19 @@ class AlertFactory:
     @staticmethod
     def _load_detector_versions(config_path: str) -> Dict[str, str]:
         """Đọc mục `versions` từ config/detection.yaml (trả về {} nếu chưa có file)."""
-        if yaml is None or not config_path or not os.path.exists(config_path):
+        if yaml is None or not config_path:
+            return {}
+        resolved_path = os.fspath(config_path)
+        if os.path.isdir(resolved_path):
+            return {}
+        if not os.path.isfile(resolved_path) and not os.path.isabs(resolved_path):
+            candidate = os.path.join(PROJECT_ROOT, resolved_path)
+            if os.path.isfile(candidate):
+                resolved_path = candidate
+        if not os.path.isfile(resolved_path):
             return {}
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
+            with open(resolved_path, "r", encoding="utf-8") as f:
                 cfg = yaml.safe_load(f) or {}
             versions = cfg.get("versions", {})
             return {str(k): str(v) for k, v in versions.items()} if isinstance(versions, Mapping) else {}
