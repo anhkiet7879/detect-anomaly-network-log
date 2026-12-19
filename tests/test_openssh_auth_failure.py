@@ -2,11 +2,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.alert.alert_factory import AlertFactory, validate_alert
+from src.alert.evidence import validate_evidence
 from src.evaluation.openssh_auth_failure import (
     FAILURE_COUNT_COLUMN,
     OpenSSHAuthFailureDetector,
     build_openssh_auth_windows,
 )
+from src.evaluation.runner import BaseDetector
+from src.features.window_features import WINDOW_SEC
 
 FAILED = "Failed password for admin from 192.0.2.1 port 52000 ssh2"
 FAILED_INVALID = "Failed password for invalid user guest from 192.0.2.1 port 52000 ssh2"
@@ -165,3 +169,62 @@ def test_rejects_invalid_window_count(invalid):
 
     with pytest.raises(ValueError, match=FAILURE_COUNT_COLUMN):
         OpenSSHAuthFailureDetector(threshold=1).predict(windows)
+
+
+def test_common_log_schema_predictions_feed_alert_factory():
+    logs = pd.DataFrame(
+        [
+            (299, "openssh", "sshd", FAILED),
+            (300, "openssh", "sshd", FAILED_INVALID),
+            (301, "openssh", "sshd", FAILED),
+            (600, "openssh", "sshd", ACCEPTED),
+        ],
+        columns=LOG_COLUMNS,
+    ).assign(
+        line_no=[0, 1, 2, 3],
+        node="test-host",
+        log_type="",
+        severity_raw="error",
+        severity_norm=3,
+        gt_alert_type="NORMAL",
+        gt_is_alert=0,
+    )
+    logs["ts_utc"] = pd.to_datetime(logs["ts_epoch"], unit="s", utc=True).dt.strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+    windows = build_openssh_auth_windows(logs)
+    detector = OpenSSHAuthFailureDetector(threshold=2)
+    assert isinstance(detector, BaseDetector)
+    assert detector.fit(windows) is detector
+    detector.reset()
+    labels, scores = detector.predict(windows)
+
+    assert WINDOW_SEC == 300
+    assert windows["ts_epoch"].tolist() == [0, 300, 600]
+    np.testing.assert_array_equal(labels, [0, 1, 0])
+    np.testing.assert_array_equal(scores, [1.0, 2.0, 0.0])
+
+    factory = AlertFactory()
+    alerts = factory.from_detector_predictions(
+        windows,
+        labels,
+        scores,
+        detector="Rule_OpenSSH",
+        alert_type="RULE_OPENSSH_AUTH_FAILURE",
+        threshold=detector.threshold,
+        source="openssh",
+    )
+
+    assert len(alerts) == 1
+    alert = alerts[0]
+    assert validate_alert(alert) == (True, [])
+    assert validate_evidence(alert.evidence) == (True, [])
+    assert len(alert.to_dict()) == 16
+    assert alert.ts_epoch == 300
+    assert alert.source == "openssh"
+    assert alert.dedup_key == "openssh:Rule_OpenSSH:RULE_OPENSSH_AUTH_FAILURE"
+    assert alert.score == alert.threshold == 2.0
+    assert "2.00 >= 2.00" in alert.title
+    assert alert.evidence["window"]["duration_sec"] == WINDOW_SEC
+    assert alert.evidence["features"] == {FAILURE_COUNT_COLUMN: 2}

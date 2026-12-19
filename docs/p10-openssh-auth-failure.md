@@ -57,10 +57,21 @@ predictions = test_windows.assign(prediction=labels, score=scores)
 
 `fit()` trả về chính detector để tuân theo interface của Evaluation Runner. Detector dùng trực tiếp ngưỡng do bên gọi truyền vào khi dự đoán.
 
+## Tương thích Alert Factory
+
+Ca kiểm thử dùng dữ liệu OpenSSH giả lập đủ 12 trường Common Log Schema, gọi `fit()`, `reset()`, `predict()` và truyền bảng cửa sổ cùng kết quả dự đoán vào `AlertFactory.from_detector_predictions()`. Ca này dùng tên detector `Rule_OpenSSH`, mã cảnh báo minh họa `RULE_OPENSSH_AUTH_FAILURE`, ngưỡng 2 và `source="openssh"`.
+
+Factory hiện tại tạo AlertRecord đúng 16 trường, lưu `f_n_auth_failures` trong evidence, đặt thời lượng cửa sổ 300 giây, tạo dedup key theo nguồn và hiển thị điều kiện `2.00 >= 2.00` khi số lỗi đúng bằng ngưỡng.
+
+Mã cảnh báo minh họa hiện nhận severity mặc định LOW và `playbook_id` rỗng. Với bảng P10 hai cột, Factory mặc định `evidence.window.total_logs` bằng 0 và tính bối cảnh prev/next theo các hàng liền kề. Khi tích hợp chính thức, K19 cần chốt mã cảnh báo, cấu hình ngưỡng, severity và Playbook, cung cấp tổng số log thực tế cùng bối cảnh theo mốc 300 giây và bảo toàn số lần xác thực thất bại trong evidence.
+
 ## Kết quả kiểm thử
 
-- `python -B -m pytest -q -p no:cacheprovider tests/test_openssh_auth_failure.py` ghi nhận **39 passed**. Các ca mới kiểm tra cửa sổ trống xen giữa, hai số đếm lớn biểu diễn chính xác dưới dạng `float64` và ngưỡng vượt miền `int64`.
-- `python -B -m pytest -q -rx -p no:cacheprovider` ghi nhận **301 passed, 1 xfailed, 3 warnings**. Ca `xfail` hiện có là `tests/test_splitter.py::test_buffer_gap_must_be_at_least_60_minutes`.
+Kiểm thử local trên `origin/main` tại commit `5522268` (19/12/2026), Python 3.12.0, dùng fixture tổng hợp.
+
+- `python -B -m pytest -q -p no:cacheprovider tests/test_openssh_auth_failure.py` — **40 passed** (gồm ca tương thích Alert Factory).
+- `python -B -m pytest -q -p no:cacheprovider -rs` — **572 passed, 28 skipped, 3 warnings, 0 failed**.
+- 28 ca tích hợp tùy chọn cần PostgreSQL/Grafana/Compose cô lập được runner đánh dấu skip (1 SQL parity, 20 Grafana P7, 7 dashboard P6). Cả hai lệnh trả mã thoát 0.
 
 ## Phụ thuộc khi tích hợp chính thức
 
