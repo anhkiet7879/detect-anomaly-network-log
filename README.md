@@ -18,7 +18,7 @@
 ```text
 N3.10/
 ├── config/                  # Cấu hình YAML/INI, Grafana dashboards, Loki & severity rules
-│   └── grafana/             # Dashboards & provisioning (p6, p7)
+│   └── grafana/             # Dashboards & provisioning (P6, P7, P8)
 ├── data/                    # Dữ liệu mẫu, quarantine & đặc trưng cửa sổ
 │   ├── features/            # bgl_windows_A.parquet
 │   └── processed/           # bgl_episodes.csv, file quarantine
@@ -60,6 +60,10 @@ một lần và chọn P6, P7 hoặc P8. Cả ba dashboard được provision t�
 P6/P7 dùng chung PostgreSQL với role chỉ đọc `p7_grafana`, P8 dùng Loki
 cùng datasource `vnpt-loki` với P7. Không có seed hoặc nạp dataset tự động.
 Dữ liệu mới cần được nạp/xử lý qua pipeline tương ứng.
+
+Ba dashboard JSON và cấu hình datasource được quản lý trong
+[`config/grafana/`](config/grafana/). Xem [hướng dẫn provisioning P12](docs/p12-grafana-provisioning.md)
+để biết UID, cách cập nhật và kiểm thử dashboard khi dùng volume mới hoặc hiện hữu.
 
 Nếu cần thêm backend API, dùng `docker compose --profile api up -d --build --wait`.
 API vẫn kết nối cùng PostgreSQL bằng tài khoản ứng dụng có quyền ghi.

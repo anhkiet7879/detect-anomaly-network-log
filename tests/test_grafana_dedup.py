@@ -109,6 +109,8 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         targets = {panel["id"]: panel["targets"][0] for panel in p7["panels"]}
         alert_var = {"alert_id": merged.alert_id}
         summary = query(targets[1], alert_var)
+        assert summary["alert_id"] == [merged.alert_id]
+        assert summary["playbook_id"] == [merged.playbook_id]
         (explore_url,) = summary["loki_url"]
         explore = urlsplit(explore_url)
         assert explore.path == "/explore"
@@ -185,6 +187,15 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         response.raise_for_status()
         found = {line for stream in response.json()["data"]["result"] for _, line in stream["values"]}
         assert found == {f"{fixture} second", f"{fixture} last-second"}
+
+        query_url = f"{grafana}/api/datasources/proxy/uid/vnpt-loki/loki/api/v1/query_range"
+        params = {"start": start * 10**9, "end": end * 10**9, "limit": target["maxLines"]}
+        empty = session.get(query_url, params={**params, "query": search + ' |= "no-match"'}, timeout=15)
+        empty.raise_for_status()
+        assert empty.json()["data"]["result"] == []
+        invalid = session.get(query_url, params={**params, "query": "{source="}, timeout=15)
+        assert invalid.status_code == 400
+        assert "parse error" in invalid.text.lower()
 
 
 @pytest.mark.parametrize(("evidence", "expected"), [
