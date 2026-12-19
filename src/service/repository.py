@@ -5,7 +5,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Depends
 from psycopg import Connection
+from psycopg.types.json import set_json_loads
 
+from src.service.alert_links import JSONB_LOADS
 from src.service.db import get_db
 
 
@@ -128,6 +130,7 @@ class AlertRepository:
         """Trả một alert đủ cột, hoặc None nếu không có."""
         sql, params = build_alert_detail_query(alert_id)
         with self.conn.cursor() as cursor:
+            set_json_loads(JSONB_LOADS, cursor)  # số thập phân trong evidence -> Decimal
             cursor.execute(sql, params)
             row = cursor.fetchone()
         return dict(row) if row is not None else None
@@ -137,6 +140,7 @@ class AlertRepository:
         sql, params = build_feedback_update(alert_id, changes)
         try:
             with self.conn.cursor() as cursor:
+                set_json_loads(JSONB_LOADS, cursor)  # số thập phân trong evidence -> Decimal
                 cursor.execute(sql, params)
                 row = cursor.fetchone()
             self.conn.commit()
