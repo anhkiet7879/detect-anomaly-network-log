@@ -7,11 +7,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-vnpt_log}
       POSTGRES_USER: ${POSTGRES_USER:-vnpt}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vnpt_local}
+      P7_GRAFANA_DB_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:-p7_grafana_local}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./database/p7-grafana-role.sh:/docker-entrypoint-initdb.d/02-p7-grafana-role.sh:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -37,13 +39,18 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_local}
       POSTGRES_DB: ${POSTGRES_DB:-vnpt_log}
-      POSTGRES_USER: ${POSTGRES_USER:-vnpt}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vnpt_local}
+      # Grafana reads alerts; only the application/API uses the writer account.
+      POSTGRES_USER: p7_grafana
+      POSTGRES_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:-p7_grafana_local}
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./config/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/vnpt.yaml:ro
+      - ./config/grafana/provisioning/dashboards/p6.yaml:/etc/grafana/provisioning/dashboards/p6.yaml:ro
+      - ./config/grafana/dashboards/p6-sample-alerts.json:/var/lib/grafana/p6-dashboards/p6-sample-alerts.json:ro
+      - ./config/grafana/provisioning/dashboards/p7.yaml:/etc/grafana/provisioning/dashboards/p7.yaml:ro
+      - ./config/grafana/dashboards/p7-alert-detail.json:/var/lib/grafana/p7-dashboards/p7-alert-detail.json:ro
       - ./config/grafana/provisioning/dashboards/p8.yaml:/etc/grafana/provisioning/dashboards/p8.yaml:ro
       - ./config/grafana/dashboards/p8-log-exploration.json:/var/lib/grafana/p8-dashboards/p8-log-exploration.json:ro
     depends_on:
