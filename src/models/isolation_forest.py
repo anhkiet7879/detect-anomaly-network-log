@@ -30,6 +30,7 @@ Giải thích cảnh báo (H8):
 from __future__ import annotations
 
 import json
+import math
 import os
 import warnings
 from datetime import datetime, timezone
@@ -68,6 +69,29 @@ def _log_space(values: np.ndarray) -> np.ndarray:
     return np.log1p(np.maximum(values, 0.0))
 
 
+def _require_int(value: Any, name: str, *, min_value: int) -> int:
+    if isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} phải là số nguyên >= {min_value}, nhận {value!r}")
+    out = int(value)
+    if out < min_value:
+        raise ValueError(f"{name} phải là số nguyên >= {min_value}, nhận {value!r}")
+    return out
+
+
+def _require_finite_float(value: Any, name: str) -> float:
+    if isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError(f"{name} phải là số thực hữu hạn, nhận {value!r}")
+    try:
+        out = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} phải là số thực hữu hạn, nhận {value!r}") from exc
+    if not math.isfinite(out):
+        raise ValueError(f"{name} phải là số thực hữu hạn, nhận {value!r}")
+    return out
+
+
 class IsolationForestModel:
     """Isolation Forest + ngưỡng phân vị + chính sách cửa sổ rỗng + lưu/nạp mô hình."""
 
@@ -83,6 +107,7 @@ class IsolationForestModel:
         empty_col: str = "f_n_logs",
         version: str = "if_bgl_v1.0",
         min_train_rows: int = 50,
+        window_sec: int = 300,
     ):
         features = [str(c) for c in features]
         if not features:
@@ -92,21 +117,24 @@ class IsolationForestModel:
             raise ValueError(f"Không được dùng cột nhãn/định danh làm đặc trưng: {bad}")
         if len(set(features)) != len(features):
             raise ValueError("features bị trùng tên")
-        if score_quantile is not None and not (0.0 < float(score_quantile) < 1.0):
+        score_quantile_f = None if score_quantile is None else _require_finite_float(score_quantile, "score_quantile")
+        if score_quantile_f is not None and not (0.0 < score_quantile_f < 1.0):
             raise ValueError("score_quantile phải nằm trong (0, 1)")
-        if not (0.0 < float(contamination) <= 0.5):
+        contamination_f = _require_finite_float(contamination, "contamination")
+        if not (0.0 < contamination_f <= 0.5):
             raise ValueError("contamination phải nằm trong (0, 0.5]")
 
         self.features: List[str] = features
-        self.n_estimators = int(n_estimators)
-        self.contamination = float(contamination)
-        self.score_quantile = None if score_quantile is None else float(score_quantile)
+        self.n_estimators = _require_int(n_estimators, "n_estimators", min_value=1)
+        self.contamination = contamination_f
+        self.score_quantile = score_quantile_f
         self.max_samples = max_samples
-        self.random_state = int(random_state)
+        self.random_state = _require_int(random_state, "random_state", min_value=0)
         self.skip_empty = bool(skip_empty)
         self.empty_col = str(empty_col)
         self.version = str(version)
-        self.min_train_rows = int(min_train_rows)
+        self.min_train_rows = _require_int(min_train_rows, "min_train_rows", min_value=1)
+        self.window_sec = _require_int(window_sec, "window_sec", min_value=1)
         self._reset()
 
     # ------------------------------------------------------------------ cấu hình
@@ -118,16 +146,31 @@ class IsolationForestModel:
         experiment_config: str = DEFAULT_EXPERIMENT_CONFIG,
         **overrides: Any,
     ) -> "IsolationForestModel":
-        """Đọc tham số từ config/detection.yaml (khối isolation_forest + versions.if_version)."""
+        """Đọc tham số từ config/detection.yaml (isolation_forest, alert_engine và versions.if_version)."""
         with open(detection_config, "r", encoding="utf-8") as f:
-            det = yaml.safe_load(f) or {}
-        ifc = det.get("isolation_forest") or {}
+            raw_det = yaml.safe_load(f)
+        det = {} if raw_det is None else raw_det
+        if not isinstance(det, dict):
+            raise ValueError(f"File cấu hình detection không hợp lệ: {detection_config}")
+        raw_ifc = det.get("isolation_forest")
+        ifc = {} if raw_ifc is None else raw_ifc
+        if not isinstance(ifc, dict):
+            raise ValueError(f"Mục isolation_forest trong {detection_config} phải là mapping, nhận {raw_ifc!r}")
+        raw_ver = det.get("versions")
+        ver = {} if raw_ver is None else raw_ver
+        if not isinstance(ver, dict):
+            raise ValueError(f"Mục versions trong {detection_config} phải là mapping, nhận {raw_ver!r}")
+        raw_ae = det.get("alert_engine")
+        ae = {} if raw_ae is None else raw_ae
+        if not isinstance(ae, dict):
+            raise ValueError(f"Mục alert_engine trong {detection_config} phải là mapping, nhận {raw_ae!r}")
         params: Dict[str, Any] = {
             "n_estimators": ifc.get("n_estimators", 100),
             "contamination": ifc.get("contamination", 0.01),
             "score_quantile": ifc.get("score_quantile", 0.99),
             "random_state": ifc.get("random_state", 42),
-            "version": (det.get("versions") or {}).get("if_version", "if_bgl_v1.0"),
+            "version": ver.get("if_version", "if_bgl_v1.0"),
+            "window_sec": ae.get("window_duration_sec", 300),
         }
         params.update(overrides)
         feats = list(features) if features is not None else load_feature_list(experiment_config)
@@ -143,6 +186,7 @@ class IsolationForestModel:
             "skip_empty": self.skip_empty,
             "empty_col": self.empty_col,
             "version": self.version,
+            "window_sec": _require_int(self.window_sec, "window_sec", min_value=1),
         }
 
     def _reset(self) -> None:
@@ -324,6 +368,7 @@ class IsolationForestModel:
     def manifest(self) -> Dict[str, Any]:
         if not self.is_fitted:
             raise RuntimeError("Mô hình chưa được fit")
+        params = self.get_params()
         return {
             "detector": "Isolation_Forest",
             "if_version": self.version,
@@ -333,7 +378,8 @@ class IsolationForestModel:
             "feature_space": "log1p(max(x,0))",
             "score_convention": "higher_is_more_anomalous",
             "threshold": self.threshold_,
-            "params": self.get_params(),
+            "window_sec": params["window_sec"],
+            "params": params,
             "n_train_windows": self.n_train_,
             "n_train_skipped_empty": self.n_train_skipped_empty_,
             "train_range_epoch": list(self.train_range_) if self.train_range_ else None,
@@ -374,9 +420,17 @@ class IsolationForestModel:
                 RuntimeWarning,
             )
         params = dict(man["params"])
+        if "window_sec" in man:
+            top_win = _require_int(man["window_sec"], "window_sec", min_value=1)
+            if "window_sec" in params:
+                param_win = _require_int(params["window_sec"], "params.window_sec", min_value=1)
+                if top_win != param_win:
+                    raise ValueError(f"window_sec ({top_win}) không khớp params.window_sec ({param_win}).")
+            params["window_sec"] = top_win
         obj = cls(man["feature_names"], **params)
+        threshold = _require_finite_float(man["threshold"], "threshold")
         obj.model_ = joblib.load(os.path.join(in_dir, MODEL_FILE))
-        obj.threshold_ = float(man["threshold"])
+        obj.threshold_ = threshold
         obj.train_stats_ = {k: (float(v[0]), float(v[1])) for k, v in man["train_stats_log1p"].items()}
         obj.n_train_ = int(man.get("n_train_windows", 0))
         obj.n_train_skipped_empty_ = int(man.get("n_train_skipped_empty", 0))

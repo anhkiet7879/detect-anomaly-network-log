@@ -635,9 +635,9 @@ class AlertFactory:
             if int(y_arr[pos]) != 1:
                 continue
 
-            row = windows_df.iloc[pos]
-            ts_val = int(row[timestamp_col])
-            feat_snapshot = self.extract_feature_snapshot(row.to_dict())
+            row_dict = {col: windows_df.iat[pos, j] for j, col in enumerate(windows_df.columns)}
+            ts_val = int(row_dict[timestamp_col])
+            feat_snapshot = self.extract_feature_snapshot(row_dict)
 
             # Ghi nhận bối cảnh cửa sổ liền kề (prev/next window alert) theo K3 mục 5
             ctx: Dict[str, Any] = {
