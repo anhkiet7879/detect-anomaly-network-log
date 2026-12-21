@@ -126,11 +126,12 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 
 ### Các bước pipeline của job (chạy nền, batch)
 1. Lưu file vào `data/incoming/<job_id>/` (được gitignore).
-2. Parse + chuẩn hóa (H1) → dòng lỗi vào file quarantine.
-3. Đẩy Loki (H9) nếu `push_to_loki`. Đẩy theo thứ tự thời gian trong từng stream và flush cuối (bẫy A, D trong `docs/loki_logql.md`).
-4. Gom cửa sổ 5 phút (H5) → upsert `log_windows` theo `UNIQUE (source, window_start_utc)`.
-5. Chạy detector đã đóng băng (Rule/Z-score/IF) → `AlertFactory` (`alert_id` UUIDv5 tất định theo `{dedup_key}:{first_ts_epoch}`) → dedup (K7) → insert `alerts` (`ON CONFLICT (alert_id) DO NOTHING`).
-6. Ghi thống kê vào job: số dòng đọc/lỗi/đẩy Loki, số cửa sổ, số alert mới, thời gian từng bước.
+2. Parse và chuẩn hóa (H1). Dùng `quarantine_path` riêng theo từng job vì `iter_parse_bgl` mở file ở chế độ `"w"` và ghi đè nội dung cũ.
+3. Chuẩn bị dữ liệu Loki nếu bật `push_to_loki`, sau đó kiểm tra trùng thời gian trong PostgreSQL.
+4. Gom cửa sổ 5 phút (H5), chạy các detector đã đóng băng (Rule/Z-score/IF), tạo cảnh báo qua `AlertFactory` và gộp theo sự cố (K7). Kiểm tra dữ liệu cửa sổ trước khi ghi.
+5. Trong cùng một transaction, upsert `log_windows` theo `UNIQUE (source, window_start_utc)` và insert `alerts` với `ON CONFLICT (alert_id) DO NOTHING`.
+6. Sau khi commit, nếu bật `push_to_loki`, gửi log theo thứ tự thời gian trong từng stream rồi flush (bẫy A, D trong `docs/loki_logql.md`).
+7. Ghi thống kê vào job gồm số dòng đã đọc, dòng lỗi, dòng đã gửi Loki, số cửa sổ, số cảnh báo mới và thời gian từng bước.
 
 ## 6. Quyết định & giới hạn PoC (đề xuất)
 
@@ -138,12 +139,13 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 - **Trạng thái job lưu trong bộ nhớ** (dict) — mất khi restart API. Nếu nhóm cần lưu bền, thêm bảng `ingest_jobs` vào `init.sql` (cần Phước đồng ý).
 - **Một job tại một thời điểm**: job mới khi có job đang chạy → `409`.
 - **Không có xác thực** (chạy local `127.0.0.1:8000`). Ghi rõ là giới hạn, không dùng ngoài lab.
-- **Dedup chạy trong phạm vi từng job batch:** sự cố kéo dài vắt qua ranh giới 2 file ingest độc lập sẽ tách thành 2 bản ghi `alert` riêng ở mức PoC (tránh nhân đôi logic K7 ở SQL và không ghi đè feedback/evidence của cảnh báo cũ; chế độ `replace=true` / gộp xuyên file để sau).
+- `AlertDeduplicator.deduplicate()` đặt lại trạng thái ở mỗi lô. Sự cố kéo dài qua hai file ingest độc lập tạo hai cảnh báo. Việc gộp xuyên job dành cho giai đoạn sau PoC.
+- Khi vận hành bằng CLI, chỉ dùng `--on-overlap allow` để chạy lại toàn bộ lô với đúng file và dải cửa sổ cũ. Pipeline từ chối replay cắt dở cửa sổ làm lệch số đếm hoặc cắt ngang sự cố đã gộp. Khi chạy nối tiếp, đặt `--start-line` tại dòng đầu của cửa sổ kế tiếp theo biên 5 phút mặc định (bội số của `window_duration_sec`).
 - Giờ luôn là UTC; API không tự đổi múi giờ.
 
 ## 7. Phụ thuộc và quyết định của nhóm (Kiệt chốt khi review PR #94, 09/12/2026)
 
-1. **Mô hình đã fit cho bước 5:** lưu trong `models/bgl/` (file nặng không đưa lên Git, chỉ giữ metadata/manifest nhỏ).
+1. **Mô hình đã fit cho bước 4:** lưu trong `models/bgl/` (file nặng không đưa lên Git, chỉ giữ metadata/manifest nhỏ).
    - Drain3 state: snapshot chuẩn của Drain3 (JSON/bytes), không pickle chéo phiên bản.
    - Baseline Z-Score (mean/std): JSON.
    - Isolation Forest (+ scaler nếu có): `*.joblib` kèm `manifest.json` ghi `feature_names`, `window_sec`, `train_range`, `threshold`, `contamination`, phiên bản scikit-learn.

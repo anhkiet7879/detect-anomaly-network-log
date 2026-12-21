@@ -1,7 +1,8 @@
 """Fit a clean BGL holdout bundle and run frozen batch inference."""
 
 import json
-from contextlib import contextmanager
+import logging
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field
 from itertools import islice
 from pathlib import Path
@@ -28,17 +29,16 @@ from src.pipeline.model_bundle import (
     validate_epoch_series,
 )
 from src.service.config import get_settings
-from src.storage import check_time_overlap, insert_alerts, upsert_log_windows, windows_df_to_db_rows
+from src.storage import (
+    PartialReplayError,
+    TimeOverlapError,
+    check_replay_compatibility,
+    check_time_overlap,
+    insert_alerts,
+    upsert_log_windows,
+    windows_df_to_db_rows,
+)
 from src.storage.pg_alerts import _normalize_source
-
-
-class TimeOverlapError(ValueError):
-    def __init__(self, source: str, overlap_min_epoch: int, overlap_max_epoch: int, overlap_count: int):
-        self.source = source
-        self.overlap_min_epoch = overlap_min_epoch
-        self.overlap_max_epoch = overlap_max_epoch
-        self.overlap_count = overlap_count
-        super().__init__(f"{source}: {overlap_count} overlapping windows in [{overlap_min_epoch}, {overlap_max_epoch}]")
 
 
 @dataclass
@@ -145,6 +145,7 @@ def fit_bgl_bundle(
     detection_config=None, experiment_config=None, if_features=None, min_train_rows=50, fill_empty=True,
 ) -> FitBundleSummary:
     started = perf_counter()
+    source = _normalize_source(source)
     try:
         ratio = float(train_ratio)
     except (ValueError, TypeError, OverflowError) as exc:
@@ -158,11 +159,6 @@ def fit_bgl_bundle(
         settings = yaml.load(config, Loader=_DetectionConfigLoader) or {}
     engine = settings.get("alert_engine") or {}
     win_sec = _require_int(engine.get("window_duration_sec", 300), "alert_engine.window_duration_sec", min_value=1)
-    episodes = pd.read_csv(episodes_path, keep_default_na=False) if episodes_path is not None else None
-    splitter = TimeSeriesDataSplitter(
-        buffer_gap_mins=buffer_gap_mins, clean_train_only=True, timestamp_col="ts_epoch",
-        anomaly_col="gt_is_alert", episodes_df=episodes, window_duration_sec=win_sec,
-    )
     if input_format == "auto":
         input_format = "csv" if Path(input_path).suffix.lower() == ".csv" else "log"
     lines = _read_lines(input_path, input_format, 0, max_lines, quarantine_path)
@@ -173,7 +169,14 @@ def fit_bgl_bundle(
             raise ValueError("gt_is_alert must contain only 0 or 1")
     elif "gt_alert_type" in lines:
         lines["gt_is_alert"] = (~lines["gt_alert_type"].str.strip().str.upper().isin(["-", "NORMAL"])).astype("int8")
+    else:
+        raise ValueError("Clean training requires gt_is_alert or gt_alert_type")
 
+    episodes = pd.read_csv(episodes_path, keep_default_na=False) if episodes_path is not None else None
+    splitter = TimeSeriesDataSplitter(
+        buffer_gap_mins=buffer_gap_mins, clean_train_only=True, timestamp_col="ts_epoch",
+        anomaly_col="gt_is_alert", episodes_df=episodes, window_duration_sec=win_sec,
+    )
     split = splitter.split_holdout_by_time if episodes is None else splitter.split_holdout_by_episodes
     fold = next(split(lines, train_ratio=ratio), None)
     if fold is None:
@@ -239,6 +242,10 @@ def run_bgl_pipeline(
         _require_int(max_lines, "max_lines", min_value=0)
     if type(include_ground_truth) is not bool:
         raise ValueError("include_ground_truth must be a bool")
+    if type(check_overlap) is not bool:
+        raise ValueError("check_overlap must be a bool")
+    if push_to_loki and not check_overlap:
+        logging.getLogger(__name__).warning("Loki overlap check disabled. Replaying logs may create duplicates.")
     if bundle is None:
         bundle = BGLModelBundle.load(bundle_dir)
     source = _normalize_source(bundle.source if source is None else source)
@@ -287,27 +294,59 @@ def run_bgl_pipeline(
     parsed["ts_epoch"] = validate_epoch_series(parsed["ts_epoch"])
     lo, hi = int(parsed.ts_epoch.min()), int(parsed.ts_epoch.max())
     summary.min_epoch, summary.max_epoch = lo, hi
-    owned_conn = write_pg and pg_conn is None
+    if push_to_loki:
+        payload = parsed[list(REQUIRED_LINE_COLUMNS)].copy()
+        payload.insert(0, "source", source)
+        numbers = _validate_loki_line_no(parsed["line_no"]) if "line_no" in parsed else range(len(parsed))
+        payload.insert(0, "line_no", numbers)
+        payload = payload.reset_index(drop=True).sort_values(["ts_epoch", "line_no"], kind="stable")
+        mark("prepare_loki")
+
+    first_window, last_window = lo - lo % bundle.win_sec, hi - hi % bundle.win_sec
+    overlap = None
+    owned_conn = (write_pg or (push_to_loki and check_overlap)) and pg_conn is None
     conn = _connect_pg() if owned_conn else pg_conn
+    committed = loki_started = False
     try:
-        if check_overlap and conn is not None:
-            overlap = check_time_overlap(conn, source, lo - lo % bundle.win_sec, hi - hi % bundle.win_sec)
-            summary.overlap_checked = True
-            summary.overlap_detected = overlap.has_overlap
-            if overlap.has_overlap and on_overlap == "error":
-                raise TimeOverlapError(source, overlap.min_epoch, overlap.max_epoch, overlap.overlap_count)
-            mark("check_overlap")
+        with closing(conn) if owned_conn else nullcontext():
+            if check_overlap and conn is not None:
+                overlap = check_time_overlap(conn, source, first_window, last_window)
+                summary.overlap_checked = True
+                summary.overlap_detected = overlap.has_overlap
+                if overlap.has_overlap and on_overlap == "error":
+                    raise TimeOverlapError(source, overlap.min_epoch, overlap.max_epoch, overlap.overlap_count)
+                mark("check_overlap")
+
+            windows = bundle.extract_windows(parsed, fill_empty=fill_empty)
+            summary.n_windows = len(windows)
+            mark("extract_windows")
+            detection = DetectorAlertPipeline(
+                bundle, enable_template_rules=enable_template_rules, detection_config_path=detection_config,
+            ).detect(windows, source=source)
+            summary.n_raw_alerts = len(detection.raw_alerts)
+            summary.n_deduped_alerts = len(detection.deduped_alerts)
+            summary.counts_by_detector = detection.counts_by_detector
+            mark("detect")
+            rows = windows_df_to_db_rows(windows, source=source, include_ground_truth=include_ground_truth)
+            if overlap is not None and overlap.has_overlap and on_overlap == "allow":
+                check_replay_compatibility(conn, source, first_window, last_window, rows, detection.deduped_alerts)
+            mark("validate_windows")
+
+            if write_pg:
+                with _write_transaction(conn):
+                    summary.n_pg_windows_upserted = upsert_log_windows(
+                        conn, rows, chunk_size=pg_chunk_size, update_ground_truth=include_ground_truth,
+                    )
+                    summary.n_pg_alerts_inserted, summary.n_pg_alerts_skipped = insert_alerts(
+                        conn, detection.deduped_alerts, chunk_size=pg_chunk_size,
+                    )
+                committed = True
+                mark("write_pg")
 
         if push_to_loki:
+            loki_started = True
             if loki_client is None:
                 loki_client = LokiClient(base_url=loki_url or get_settings().loki_url)
-            payload = parsed[list(REQUIRED_LINE_COLUMNS)].copy()
-            payload.insert(0, "source", source)
-            if "line_no" in parsed:
-                payload.insert(0, "line_no", _validate_loki_line_no(parsed["line_no"]))
-            else:
-                payload.insert(0, "line_no", range(len(parsed)))
-            payload = payload.sort_values(["ts_epoch", "line_no"], kind="stable")
             for start in range(0, len(payload), loki_batch_size):
                 batch = payload.iloc[start:start + loki_batch_size]
                 loki_client.push(batch)
@@ -317,26 +356,12 @@ def run_bgl_pipeline(
             summary.loki_flushed = True
             mark("loki")
 
-        windows = bundle.extract_windows(parsed, fill_empty=fill_empty)
-        summary.n_windows = len(windows)
-        mark("extract_windows")
-        detection = DetectorAlertPipeline(
-            bundle, enable_template_rules=enable_template_rules, detection_config_path=detection_config,
-        ).detect(windows, source=source)
-        summary.n_raw_alerts = len(detection.raw_alerts)
-        summary.n_deduped_alerts = len(detection.deduped_alerts)
-        summary.counts_by_detector = detection.counts_by_detector
-        mark("detect")
-
-        if write_pg:
-            with _write_transaction(conn):
-                rows = windows_df_to_db_rows(windows, source=source, include_ground_truth=include_ground_truth)
-                summary.n_pg_windows_upserted = upsert_log_windows(conn, rows, chunk_size=pg_chunk_size)
-                summary.n_pg_alerts_inserted, summary.n_pg_alerts_skipped = insert_alerts(
-                    conn, detection.deduped_alerts, chunk_size=pg_chunk_size,
-                )
-            mark("write_pg")
-    finally:
-        if owned_conn:
-            conn.close()
-    return finish(detection.deduped_alerts)
+        return finish(detection.deduped_alerts)
+    except Exception as exc:
+        if not committed and not loki_started:
+            raise
+        raise RuntimeError(
+            f"{exc} (pg_windows_upserted={summary.n_pg_windows_upserted}, "
+            f"pg_alerts_inserted={summary.n_pg_alerts_inserted}, pg_alerts_skipped={summary.n_pg_alerts_skipped}, "
+            f"loki_pushed={summary.n_loki_pushed}, loki_flushed={summary.loki_flushed})"
+        ) from exc

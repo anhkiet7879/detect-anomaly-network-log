@@ -1,0 +1,133 @@
+"""Rule reproducibility across fit, reload, configuration changes and legacy bundles."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from src.pipeline import BGLModelBundle, DetectorAlertPipeline
+
+RULE = dict(fatal_min_count=2, new_template_min_lines=3, rare_template_burst_min=4, rare_template_train_max=5)
+CHANGED = dict(fatal_min_count=1, new_template_min_lines=2, rare_template_burst_min=3, rare_template_train_max=6)
+
+
+@pytest.fixture(scope="module")
+def lines():
+    return pd.DataFrame({
+        "ts_epoch": [1131566400 + i * 300 for i in range(20)], "node": "R01",
+        "component": "KERNEL", "severity_raw": "INFO", "message": "normal heartbeat",
+    })
+
+
+@pytest.fixture(scope="module")
+def fitted(tmp_path_factory, lines):
+    path = tmp_path_factory.mktemp("config") / "detection.yaml"
+    path.write_bytes(yaml.safe_dump({"rule": RULE}).encode())
+    return BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10), path.read_bytes()
+
+
+@pytest.fixture
+def saved(tmp_path, fitted):
+    bundle, _ = fitted
+    directory = tmp_path / "bundle"
+    manifest = Path(bundle.save(directory)["bundle_manifest"])
+    return directory, manifest, json.loads(manifest.read_text(encoding="utf-8"))
+
+
+def thresholds(bridge):
+    return bridge.fatal_min_count, bridge.rule_new_tpl.threshold, bridge.rule_rare_tpl.threshold
+
+
+def test_round_trip_frozen_rules_and_explicit_override(saved, fitted, caplog, monkeypatch, tmp_path, lines):
+    directory, _, data = saved
+    original, raw = fitted
+    digest = hashlib.sha256(raw).hexdigest()
+    bundle = BGLModelBundle.load(directory)
+    assert data["rule_thresholds"] == original.rule_thresholds == bundle.rule_thresholds == RULE
+    assert data["detection_config_sha256"] == original.detection_config_sha256 == bundle.detection_config_sha256 == digest
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(raw)
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    assert thresholds(DetectorAlertPipeline(bundle)) == (2, 3, 4)
+    assert not caplog.records
+    path.write_text(yaml.safe_dump({"rule": CHANGED}), encoding="utf-8")
+    frozen = DetectorAlertPipeline(bundle)
+    assert thresholds(frozen) == (2, 3, 4)
+    assert any(r.levelname == "WARNING" and "rule_thresholds" in r.message for r in caplog.records)
+    caplog.clear()
+    override = DetectorAlertPipeline(bundle, detection_config_path=path)
+    assert thresholds(override) == (1, 2, 3)
+    assert any(r.levelname == "WARNING" and "SHA-256" in r.message for r in caplog.records)
+    assert "rare_template_train_max" in caplog.text
+    windows = bundle.extract_windows(lines.iloc[:1].assign(severity_raw="FATAL"))
+    assert frozen.detect(windows).counts_by_detector["Rule_FATAL"] == 0
+    assert override.detect(windows).counts_by_detector["Rule_FATAL"] == 1
+    assert bundle.rule_thresholds == RULE and bundle.rare_max == 5
+
+
+def test_legacy_bundle_reads_yaml_and_can_be_resaved(saved, tmp_path, monkeypatch, lines):
+    directory, manifest, data = saved
+    del data["rule_thresholds"], data["detection_config_sha256"]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    assert bundle.rule_thresholds is bundle.detection_config_sha256 is None
+    config = tmp_path / "detection.yaml"
+    config.write_text(yaml.safe_dump({"rule": CHANGED}), encoding="utf-8")
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(config))
+    bridge = DetectorAlertPipeline(bundle)
+    assert thresholds(bridge) == (1, 2, 3)
+    assert bridge.detect(bundle.extract_windows(lines)).counts_by_detector["Rule_FATAL"] == 0
+    bundle.save(directory)
+    assert BGLModelBundle.load(directory).rule_thresholds is None
+
+
+def test_minimal_config_defaults_and_exact_integer_thresholds(tmp_path, lines):
+    path = tmp_path / "minimal.yaml"
+    path.write_text("alert_engine: {window_duration_sec: 300}", encoding="utf-8")
+    bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    assert bundle.rule_thresholds == dict(fatal_min_count=1, new_template_min_lines=1,
+                                          rare_template_burst_min=10, rare_template_train_max=10)
+    path.write_text(yaml.safe_dump({"rule": {"fatal_min_count": 2**54}}), encoding="utf-8")
+    exact = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    assert exact.rule_thresholds["fatal_min_count"] == 2**54
+
+
+@pytest.mark.parametrize("key,value", [
+    ("fatal_min_count", True), ("new_template_min_lines", 0), ("rare_template_burst_min", 2**53 + 1),
+    ("rare_template_train_max", 10**400),
+])
+def test_reject_bad_threshold_at_fit(key, value, tmp_path, lines):
+    path = tmp_path / "bad.yaml"
+    path.write_text(yaml.safe_dump({"rule": {key: value}}), encoding="utf-8")
+    with pytest.raises(ValueError, match=key):
+        BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+
+
+def test_reject_invalid_manifest_metadata(saved):
+    directory, manifest, data = saved
+    for key, values in {
+        "rule_thresholds": [None, [], {}, dict(RULE, fatal_min_count=False), dict(RULE, new_template_min_lines=1.0),
+                            dict(RULE, rare_template_burst_min=2**53 + 1), dict(RULE, rare_template_train_max=6)],
+        "detection_config_sha256": [None, 42, "x" * 64, "a" * 63, "a" * 65],
+    }.items():
+        for value in values:
+            manifest.write_text(json.dumps({**data, key: value}), encoding="utf-8")
+            with pytest.raises(ValueError, match=key):
+                BGLModelBundle.load(directory)
+    data["detection_config_sha256"] = " " + "AB" * 32 + "\n"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert BGLModelBundle.load(directory).detection_config_sha256 == "ab" * 32
+
+
+def test_constructor_rejects_numpy_duration(fitted):
+    bundle, _ = fitted
+    with pytest.raises(ValueError, match="fatal_min_count"):
+        BGLModelBundle(
+            extractor=bundle.extractor, zscore_detector=bundle.zscore_detector, if_model=bundle.if_model,
+            components=bundle.components, train_counts=bundle.train_counts, win_sec=bundle.win_sec,
+            rare_max=bundle.rare_max, rule_thresholds=dict(RULE, fatal_min_count=np.timedelta64(1, "s")),
+        )

@@ -42,8 +42,17 @@ def main(argv=None) -> int:
     run.add_argument("--loki-url")
     run.add_argument("--loki-batch-size", type=int, default=5000)
     run.add_argument("--write-pg", action="store_true")
-    run.add_argument("--no-overlap-check", dest="check_overlap", action="store_false")
-    run.add_argument("--on-overlap", choices=("error", "allow"), default="error")
+    run.add_argument(
+        "--no-overlap-check", dest="check_overlap", action="store_false",
+        help="Skip PostgreSQL overlap and replay checks, including for Loki-only pushes. "
+             "For consecutive runs, align --start-line to a window boundary (multiples of window_duration_sec, "
+             "default 5 minutes).",
+    )
+    run.add_argument(
+        "--on-overlap", choices=("error", "allow"), default="error",
+        help="Use allow only for full-batch replay of the same file and window range. "
+             "Partial windows and cuts through a deduplicated incident are rejected.",
+    )
     run.add_argument("--include-ground-truth", action="store_true")
     run.add_argument("--pg-chunk-size", type=int, default=1000)
     run.add_argument("--out-alerts-json")

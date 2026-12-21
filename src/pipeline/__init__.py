@@ -2,6 +2,7 @@
 
 from src.pipeline.bgl_pipeline import (
     FitBundleSummary,
+    PartialReplayError,
     PipelineRunSummary,
     TimeOverlapError,
     fit_bgl_bundle,
@@ -20,6 +21,7 @@ __all__ = [
     "DetectorAlertPipeline",
     "classify_if_alert_type",
     "FitBundleSummary",
+    "PartialReplayError",
     "PipelineRunSummary",
     "TimeOverlapError",
     "fit_bgl_bundle",

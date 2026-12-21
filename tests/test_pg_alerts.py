@@ -65,7 +65,8 @@ def test_window_validation():
     for invalid in (pd.DataFrame({"other": [1]}), pd.concat([df, df], axis=1)):
         with pytest.raises((KeyError, ValueError)):
             storage.windows_df_to_db_rows(invalid)
-    for source in (None, " ", "a" * 33):
+    assert storage.windows_df_to_db_rows(df, "a" * 20)[0]["source"] == "a" * 20
+    for source in (None, " ", "a" * 21, "a" * 33):
         with pytest.raises(ValueError):
             storage.windows_df_to_db_rows(df, source)
         with pytest.raises(ValueError):
@@ -100,8 +101,12 @@ def test_upsert_chunks_all_window_fields_without_commit():
     assert [chunk for _, chunk in conn.calls] == [rows[:2], rows[2:4], rows[4:]]
     sql = conn.calls[0][0]
     assert "ON CONFLICT (source, window_start_utc) DO UPDATE SET" in sql
-    for key in rows[0].keys() - {"source", "window_start_utc"}:
-        assert f"{key} = EXCLUDED.{key}" in sql
+    insert, update = sql.split("DO UPDATE SET")
+    for key in rows[0]:
+        assert f"%({key})s" in insert
+    for key in rows[0].keys() - {"source", "window_start_utc", "n_alert_lines", "is_alert_window"}:
+        assert f"{key} = EXCLUDED.{key}" in update
+    assert "n_alert_lines" not in update and "is_alert_window" not in update
     assert rows[0]["n_logs"] == 0
 
 
@@ -142,3 +147,75 @@ def test_overlap_inclusive_bounds_and_row_factories():
     for lo, hi in ((2, 1), (True, 1), (0, 1.0)):
         with pytest.raises(ValueError):
             storage.check_time_overlap(None, "bgl", lo, hi)
+
+
+def test_upsert_ground_truth_requires_explicit_bool():
+    rows = storage.windows_df_to_db_rows(pd.DataFrame({"ts_epoch": [300]}))
+    conn = Connection()
+    assert storage.upsert_log_windows(conn, rows, update_ground_truth=True) == 1
+    update = conn.calls[0][0].split("DO UPDATE SET")[1]
+    for key in rows[0].keys() - {"source", "window_start_utc"}:
+        assert f"{key} = EXCLUDED.{key}" in update
+    for flag in (1, "false", None):
+        with pytest.raises(ValueError, match="update_ground_truth"):
+            storage.upsert_log_windows(None, [], update_ground_truth=flag)
+
+
+@pytest.mark.parametrize("source", ["a" * 21, "a" * 33])
+def test_storage_rejects_long_source_before_cursor(source):
+    row, = storage.windows_df_to_db_rows(pd.DataFrame({"ts_epoch": [300]}))
+    alert = dict.fromkeys(ALERT_SCHEMA_FIELDS)
+    with pytest.raises(ValueError, match="source"):
+        storage.upsert_log_windows(None, [row, dict(row, source=source)])
+    with pytest.raises(ValueError, match="source"):
+        storage.insert_alerts(None, [dict(alert, source=source)])
+    with pytest.raises(ValueError, match="source"):
+        storage.check_replay_compatibility(None, source, 0, 300, [], [])
+
+
+class ReplayConnection(Connection):
+    def __init__(self, windows=(), alerts=()):
+        super().__init__()
+        self.results = iter((windows, alerts))
+
+    def fetchall(self):
+        return next(self.results)
+
+
+def test_replay_matches_counts_ignores_gt_and_missing_empty_windows():
+    rows = storage.windows_df_to_db_rows(pd.DataFrame({"ts_epoch": [300], "f_n_logs": [2]}))
+    conn = ReplayConnection([(300, 2, *([0] * 9)), (600, *([0] * 10))], [("id", "key", 300, 300)])
+    alerts = [dict(alert_id="later", dedup_key="key", ts_epoch=600),
+              dict(alert_id="other", dedup_key="other", ts_epoch=300)]
+    storage.check_replay_compatibility(conn, " BGL ", 300, 600, rows, iter(alerts))
+    (windows, params), (incidents, other_params) = conn.calls
+    assert params == other_params == dict(source="bgl", min_epoch=300, max_epoch=600)
+    assert "FROM public.log_windows" in windows and "ORDER BY epoch" in windows
+    assert "epoch >= %(min_epoch)s AND epoch <= %(max_epoch)s" in windows
+    assert "FROM public.alerts" in incidents and "source = %(source)s" in incidents
+    assert "first_ts_epoch <= %(max_epoch)s AND last_ts_epoch >= %(min_epoch)s" in incidents
+    for field in ("first_ts_epoch", "last_ts_epoch"):
+        assert f"evidence #>> '{{deduplication,{field}}}'" in incidents
+    for guard in ("jsonb_typeof", "::numeric", "trunc(", "BETWEEN -9223372036854775808 AND 9223372036854775807",
+                  "::bigint", "LEAST(", "GREATEST("):
+        assert incidents.count(guard) >= (1 if guard in ("LEAST(", "GREATEST(") else 2)
+
+
+def test_partial_replay_reports_all_conflicts_and_checks_incident_intersection():
+    rows = storage.windows_df_to_db_rows(pd.DataFrame({"ts_epoch": [300], "f_n_logs": [2]}))
+    conn = ReplayConnection(
+        [dict(rows[0], n_components=1), dict(rows[0], epoch=600)],
+        [("left", "a", 0, 300), ("right", "b", 600, 900), ("original", "k", 300, 300)],
+    )
+    incoming = dict(alert_id="new", dedup_key="k", ts_epoch=600,
+                    evidence={"deduplication": {"first_ts_epoch": 300.0}})
+    with pytest.raises(storage.PartialReplayError) as exc:
+        storage.check_replay_compatibility(conn, "bgl", 300, 600, rows, [incoming])
+    error = exc.value
+    assert isinstance(error, storage.TimeOverlapError)
+    assert list(error.mismatched_epochs) == [300]
+    assert list(error.missing_epochs) == [600]
+    assert list(error.split_alert_ids) == ["left", "right"]
+    assert list(error.shifted_alert_ids) == ["original"]
+    for field in ("mismatched_epochs", "missing_epochs", "split_alert_ids", "shifted_alert_ids"):
+        assert field in str(error)

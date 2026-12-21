@@ -10,6 +10,7 @@ Kết hợp 5 detector đã kiểm thử trên main:
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import logging
 import os
 import threading
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -35,7 +36,9 @@ from src.pipeline.model_bundle import (
     _decimal_is_exact_int,
     _is_disallowed_dtype,
     _parse_exact_decimal,
+    _read_detection_config,
     _require_int,
+    _rule_threshold,
     _validate_feature_col_name,
     resolve_config_path,
     validate_epoch_series,
@@ -196,31 +199,38 @@ class DetectorAlertPipeline:
         _resolve_zscore_alert_type(bundle.zscore_detector.feature_col)
 
         resolved_det_cfg = resolve_config_path(detection_config_path, DEFAULT_DETECTION_CONFIG)
-        with open(resolved_det_cfg, "r", encoding="utf-8") as f:
-            raw_det_cfg = yaml.load(f, Loader=_DetectionConfigLoader)
-        det_cfg = {} if raw_det_cfg is None else raw_det_cfg
-        if not isinstance(det_cfg, dict) or not isinstance(det_cfg.get("rule"), dict):
-            raise ValueError(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
-
-        fatal_int = _require_int(
-            det_cfg["rule"].get("fatal_min_count", 1),
-            "rule.fatal_min_count",
-            min_value=1,
-        )
-        try:
-            if int(float(fatal_int)) != fatal_int:
-                raise ValueError(f"rule.fatal_min_count vượt độ chính xác float64: {fatal_int!r}")
-        except OverflowError as exc:
-            raise ValueError(f"rule.fatal_min_count vượt độ chính xác float64: {fatal_int!r}") from exc
+        config_bytes, fingerprint = _read_detection_config(resolved_det_cfg)
+        frozen = detection_config_path is None and bundle.rule_thresholds is not None
+        logger = logging.getLogger(__name__)
+        if bundle.detection_config_sha256 is not None and fingerprint != bundle.detection_config_sha256:
+            logger.warning(
+                "detection.yaml SHA-256 differs from fit (%s). Using %s.",
+                resolved_det_cfg, "frozen bundle rule_thresholds" if frozen else "external YAML rules",
+            )
+        if frozen:
+            rule = bundle.rule_thresholds
+        else:
+            det_cfg = yaml.load(config_bytes, Loader=_DetectionConfigLoader)
+            if not isinstance(det_cfg, dict) or not isinstance(det_cfg.get("rule"), dict):
+                raise ValueError(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
+            rule = det_cfg["rule"]
+            for key in ("new_template_min_lines", "rare_template_burst_min"):
+                if key not in rule:
+                    raise ValueError(f"{resolved_det_cfg}: missing rule.{key}")
+            if detection_config_path is not None and rule.get("rare_template_train_max", bundle.rare_max) != bundle.rare_max:
+                logger.warning(
+                    "Override rule.rare_template_train_max=%s differs from bundle.rare_max=%s used for features.",
+                    rule["rare_template_train_max"], bundle.rare_max,
+                )
 
         self.bundle = bundle
         self.enable_template_rules = bool(enable_template_rules)
         self.if_top_k = if_top_k_i
-        self.fatal_min_count = fatal_int
+        self.fatal_min_count = _rule_threshold(rule.get("fatal_min_count", 1), "rule.fatal_min_count")
         self._dedup_lock = threading.Lock()
         self.rule_fatal = RuleFatalDetector(fatal_col="f_sev_FATAL")
-        self.rule_new_tpl = RuleNewTemplateDetector.from_yaml(resolved_det_cfg)
-        self.rule_rare_tpl = RuleRareTemplateDetector.from_yaml(resolved_det_cfg)
+        self.rule_new_tpl = RuleNewTemplateDetector(threshold=rule["new_template_min_lines"])
+        self.rule_rare_tpl = RuleRareTemplateDetector(threshold=rule["rare_template_burst_min"])
         self.factory = factory or AlertFactory(
             window_duration_sec=bundle.win_sec,
             detection_config_path=resolved_det_cfg,

@@ -126,6 +126,13 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 * **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15 phút (mặc định theo `config/detection.yaml`, khớp khoảng tách episode BGL), hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `evidence.deduplication.first_ts_epoch` / `first_ts_utc`, `last_ts_epoch` / `last_ts_utc` và tăng bộ đếm `occurrence_count` thay vì bắn nhiều thông báo mới. Định danh `alert_id` mặc định được sinh tất định dạng UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) từ `"{dedup_key}:{first_ts_epoch}"` để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING` (vẫn hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test).
 * **Hệ quả:** Giảm thiểu cảnh báo rác, giữ cho bảng điều khiển Grafana trực quan và tập trung vào các sự cố trọng yếu.
 
+### Vận hành pipeline BGL theo lô
+
+- `AlertDeduplicator.deduplicate()` đặt lại trạng thái đầu mỗi lô. Trong PoC, một sự cố kéo dài qua hai file ingest độc lập sẽ tạo hai cảnh báo. Việc gộp xuyên lô dành cho giai đoạn sau PoC.
+- Dùng `quarantine_path` riêng cho từng lô hoặc job. `iter_parse_bgl` mở file bằng chế độ `"w"` nên dùng lại đường dẫn sẽ ghi đè các dòng lỗi của lần trước.
+- Chỉ dùng `--on-overlap allow` để chạy lại toàn bộ lô với đúng file và dải cửa sổ cũ. Pipeline chặn replay nếu số đếm thay đổi, thiếu cửa sổ có log, cắt ngang sự cố đã gộp hoặc làm đổi `alert_id` của cùng sự cố. Khi chạy nối tiếp, đặt `--start-line` tại dòng đầu tiên của cửa sổ mới, theo biên 5 phút mặc định (mốc epoch chia hết cho `window_duration_sec`).
+- Khi bật cả hai đích, pipeline commit PostgreSQL trước khi gửi log sang Loki. Nếu bước sau gặp lỗi, đối chiếu `loki_pushed` và `loki_flushed` trước khi chạy lại. Bỏ `--push-loki` nếu Loki đã nhận đủ log.
+
 ---
 
 ## 5. Phân định Trách nhiệm Thực thi Giao diện Kỹ thuật
