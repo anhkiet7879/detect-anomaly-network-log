@@ -228,3 +228,114 @@ def test_common_log_schema_predictions_feed_alert_factory():
     assert "2.00 >= 2.00" in alert.title
     assert alert.evidence["window"]["duration_sec"] == WINDOW_SEC
     assert alert.evidence["features"] == {FAILURE_COUNT_COLUMN: 2}
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (f"message repeated 5 times: [ {FAILED}]", 5),
+        (f"message repeated 5 times: [ {FAILED_INVALID}]", 5),
+        (f"message repeated 1 time: [{FAILED}]", 1),
+        (f"message repeated 005 times: [  {FAILED} ]", 5),
+        (f"message repeated 5 times: [ {ACCEPTED}]", 0),
+        (f"message repeated 5 times: [ pam_unix(sshd:auth): authentication failure]", 0),
+        ("pam_unix(sshd:auth): authentication failure", 0),
+        (f"message repeated 0 times: [ {FAILED}]", 0),
+        (f"message repeated -1 times: [ {FAILED}]", 0),
+        (f"message repeated 1.5 times: [ {FAILED}]", 0),
+        (f"message repeated 5 times: [ {FAILED}", 0),
+        (f"diagnostic: message repeated 5 times: [ {FAILED}]", 0),
+        ("message repeated 5 times: [ diagnostic: " + FAILED + "]", 0),
+    ],
+)
+def test_syslog_repeat_summary_counts(message, expected):
+    logs = pd.DataFrame([(301, "openssh", "sshd", message)], columns=LOG_COLUMNS)
+    windows = build_openssh_auth_windows(logs)
+    assert windows.to_dict("records") == [{"ts_epoch": 300, FAILURE_COUNT_COLUMN: expected}]
+    assert windows[FAILURE_COUNT_COLUMN].dtype == np.dtype("int64")
+    labels, scores = OpenSSHAuthFailureDetector(threshold=5).predict(windows)
+    np.testing.assert_array_equal(labels, [int(expected >= 5)])
+    np.testing.assert_array_equal(scores, [float(expected)])
+
+
+def test_repeat_summary_window_boundaries_and_source_filter():
+    logs = pd.DataFrame(
+        [
+            (299, "openssh", "sshd", f"message repeated 5 times: [ {FAILED}]"),
+            (300, "openssh", "sshd", FAILED),
+            (599, "openssh", "sshd", f"message repeated 5 times: [ {FAILED_INVALID}]"),
+            (599, "bgl", "sshd", f"message repeated 20 times: [ {FAILED}]"),
+            (599, "openssh", "ssh", f"message repeated 20 times: [ {FAILED}]"),
+            (600, "openssh", "sshd", ACCEPTED),
+        ],
+        columns=LOG_COLUMNS,
+        index=[4, 7, 7, 9, 1, 2],
+    ).assign(gt_is_alert=[0, 1, 0, 1, 0, 1])
+    original = logs.copy()
+    windows = build_openssh_auth_windows(logs)
+    assert windows.to_dict("list") == {"ts_epoch": [0, 300, 600], FAILURE_COUNT_COLUMN: [5, 6, 0]}
+    labels, scores = OpenSSHAuthFailureDetector(threshold=6).predict(windows)
+    np.testing.assert_array_equal(labels, [0, 1, 0])
+    np.testing.assert_array_equal(scores, [5.0, 6.0, 0.0])
+    pd.testing.assert_frame_equal(logs, original)
+    pd.testing.assert_frame_equal(windows, build_openssh_auth_windows(logs.assign(gt_is_alert=0)))
+
+
+@pytest.mark.parametrize("count", [2**53, 2**53 + 1, 2**53 + 2, 2**63 - 1])
+def test_repeat_summary_preserves_exact_int64_counts(count):
+    logs = pd.DataFrame(
+        [(300, "openssh", "sshd", f"message repeated {count} times: [ {FAILED}]")],
+        columns=LOG_COLUMNS,
+    )
+    windows = build_openssh_auth_windows(logs)
+    assert windows[FAILURE_COUNT_COLUMN].tolist() == [count]
+    detector = OpenSSHAuthFailureDetector(threshold=count)
+    if int(float(count)) == count:
+        labels, scores = detector.predict(windows)
+        np.testing.assert_array_equal(labels, [1])
+        assert int(scores[0]) == count
+    else:
+        with pytest.raises(ValueError, match=FAILURE_COUNT_COLUMN):
+            detector.predict(windows)
+
+
+@pytest.mark.parametrize("repeat_text", [str(2**63), "9" * 5000])
+def test_repeat_summary_rejects_overflow(repeat_text):
+    logs = pd.DataFrame(
+        [(300, "openssh", "sshd", f"message repeated {repeat_text} times: [ {FAILED}]")],
+        columns=LOG_COLUMNS,
+    )
+    with pytest.raises(ValueError, match=FAILURE_COUNT_COLUMN):
+        build_openssh_auth_windows(logs)
+
+
+def test_repeat_summary_rejects_window_sum_overflow():
+    logs = pd.DataFrame(
+        [
+            (300, "openssh", "sshd", f"message repeated {2**63 - 1} times: [ {FAILED}]"),
+            (301, "openssh", "sshd", FAILED),
+        ],
+        columns=LOG_COLUMNS,
+    )
+    with pytest.raises(ValueError, match=FAILURE_COUNT_COLUMN):
+        build_openssh_auth_windows(logs)
+
+
+def test_repeat_summary_threshold_and_alert_evidence():
+    logs = pd.DataFrame(
+        [(300, "openssh", "sshd", f"message repeated 5 times: [ {FAILED}]")],
+        columns=LOG_COLUMNS,
+    )
+    windows = build_openssh_auth_windows(logs)
+    detector = OpenSSHAuthFailureDetector(threshold=5)
+    labels, scores = detector.predict(windows)
+    alerts = AlertFactory().from_detector_predictions(
+        windows, labels, scores, detector="Rule_OpenSSH",
+        alert_type="RULE_OPENSSH_AUTH_FAILURE", threshold=detector.threshold, source="openssh",
+    )
+    alert, = alerts
+    assert validate_alert(alert) == (True, [])
+    assert validate_evidence(alert.evidence) == (True, [])
+    assert alert.score == alert.threshold == 5.0
+    assert "5.00 >= 5.00" in alert.title
+    assert alert.evidence["features"] == {FAILURE_COUNT_COLUMN: 5}

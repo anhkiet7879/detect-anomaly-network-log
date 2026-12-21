@@ -1,5 +1,7 @@
 """Count OpenSSH password failures and flag windows that reach a configured threshold."""
 
+import re
+
 import numpy as np
 import pandas as pd
 from pandas.api.types import infer_dtype, is_integer
@@ -13,6 +15,29 @@ _LOG_COLUMNS = ["ts_epoch", "source", "component", "message"]
 _INT64_MAX = int(np.iinfo(np.int64).max)
 _INT64_MIN = int(np.iinfo(np.int64).min)
 _FIRST_WINDOW_START = _INT64_MIN + (-_INT64_MIN % WINDOW_SEC)
+_INT64_MAX_TEXT = str(_INT64_MAX)
+_FAILED_PASSWORD = re.compile(r"Failed password for \S")
+_REPEATED_FAILED_PASSWORD = re.compile(
+    r"message repeated ([0-9]+) times?: \[[ \t]*Failed password for \S[^\r\n]*\][ \t]*"
+)
+
+
+def _password_failure_count(message: str) -> int:
+    """Count direct failures and rsyslog repeat summaries without expanding rows."""
+    if _FAILED_PASSWORD.match(message):
+        return 1
+    repeated = _REPEATED_FAILED_PASSWORD.fullmatch(message)
+    if repeated is None:
+        return 0
+    digits = repeated.group(1).lstrip("0")
+    if not digits:
+        return 0
+    # Bound the decimal string before int() (including very long malformed counts).
+    if len(digits) > len(_INT64_MAX_TEXT) or (
+        len(digits) == len(_INT64_MAX_TEXT) and digits > _INT64_MAX_TEXT
+    ):
+        raise ValueError(f"{FAILURE_COUNT_COLUMN} outside int64 count range")
+    return int(digits)
 
 
 def build_openssh_auth_windows(logs: pd.DataFrame) -> pd.DataFrame:
@@ -20,7 +45,8 @@ def build_openssh_auth_windows(logs: pd.DataFrame) -> pd.DataFrame:
 
     Return one row per window containing openssh/sshd logs, in chronological
     order. Windows containing only other sshd messages have a count of zero.
-    Only the four Common Log Schema fields in _LOG_COLUMNS are used.
+    A direct failure counts as one; a repeat summary contributes its reported count
+    in the window of the summary timestamp. Only _LOG_COLUMNS are used.
     """
     if not isinstance(logs, pd.DataFrame):
         raise TypeError("logs must be a pandas DataFrame")
@@ -52,9 +78,17 @@ def build_openssh_auth_windows(logs: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("message must contain non-null strings")
 
     windows = add_window_column(sshd.assign(ts_epoch=timestamps.astype("int64")))
-    failures = messages.str.match(r"Failed password for \S").astype("int64")
-    counts = failures.groupby(windows["win"], sort=True).sum()
-    return counts.rename_axis("ts_epoch").reset_index(name=FAILURE_COUNT_COLUMN)
+    # Python integers avoid silent int64 wraparound in the per-window sum.
+    counts: dict[int, int] = {}
+    for window, message in zip(windows["win"], messages):
+        epoch = int(window)
+        total = counts.get(epoch, 0) + _password_failure_count(message)
+        if total > _INT64_MAX:
+            raise ValueError(f"{FAILURE_COUNT_COLUMN} outside int64 count range")
+        counts[epoch] = total
+    return pd.DataFrame(
+        sorted(counts.items()), columns=["ts_epoch", FAILURE_COUNT_COLUMN], dtype="int64"
+    )
 
 
 class OpenSSHAuthFailureDetector(BaseDetector):

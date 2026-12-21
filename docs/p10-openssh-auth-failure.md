@@ -17,13 +17,17 @@ Hàm từ chối giá trị null trong `source` và `component` trên toàn bộ
 Bảng đầu ra có hai cột và được sắp xếp theo thời gian tăng dần.
 
 - `ts_epoch` (`int64`) là mốc đầu cửa sổ.
-- `f_n_auth_failures` (`int64`) là số dòng khớp quy tắc trong cửa sổ.
+- `f_n_auth_failures` (`int64`) là số lần xác thực mật khẩu thất bại trong cửa sổ, có tính số lần lặp được syslog gộp.
 
 `predict(windows)` đọc cột `f_n_auth_failures` và trả về hai mảng NumPy `(labels, scores)` theo thứ tự hàng đầu vào. `labels` chứa số nguyên 0 hoặc 1. `scores` có kiểu `float64`.
 
 ## Quy tắc nhận diện và cửa sổ
 
 Một dòng được tính khi `message` bắt đầu bằng `Failed password for ` và ký tự tiếp theo khác khoảng trắng. Phép so khớp phân biệt chữ hoa, chữ thường. Cả `Failed password for alice` và `Failed password for invalid user alice` được tính một lần cho mỗi dòng. `Accepted password` và các thông điệp khác đóng góp 0.
+
+Syslog/rsyslog có thể gộp nhiều thông điệp giống nhau thành một dòng, ví dụ `message repeated 5 times: [ Failed password for alice from 192.0.2.1 port 52000 ssh2]`. P10 nhận dạng toàn bộ dòng dạng `message repeated N time(s): [ Failed password for ...]`, đếm đúng N lần (không cộng thêm 1), không bung bản ghi và không suy đoán thời gian của từng lỗi đã bị gộp. Toàn bộ N lần được tính vào cửa sổ 5 phút chứa timestamp của dòng tổng hợp. N là số nguyên thập phân không âm; N = 0 và cú pháp sai đóng góp 0. Số N hoặc tổng số lần trong một cửa sổ vượt `int64` gây `ValueError` thay vì tràn số. Quy tắc độ chính xác float64 của `predict()` vẫn giữ nguyên.
+
+Không đếm dòng `pam_unix(sshd:auth): authentication failure` (kể cả dạng gộp) vì có thể trùng với thông điệp `Failed password` của cùng lần xác thực. Log gộp `Accepted password`, diagnostic chứa cụm từ thất bại, hoặc thông điệp không đúng dạng đều không được tính.
 
 Mốc đầu cửa sổ được tính bằng `start = ts_epoch - (ts_epoch % 300)`. Mỗi cửa sổ bao phủ đoạn `[start, start + 300)`. Ví dụ, mốc 599 thuộc cửa sổ bắt đầu tại 300 và mốc 600 thuộc cửa sổ kế tiếp.
 
@@ -67,13 +71,28 @@ Mã cảnh báo minh họa hiện nhận severity mặc định LOW và `playboo
 
 ## Kết quả kiểm thử
 
-Kiểm thử local trên `origin/main` tại commit `5522268` (19/12/2026), Python 3.12.0, dùng fixture tổng hợp.
+### Hồi quy sau review PR #101
 
-- `python -B -m pytest -q -p no:cacheprovider tests/test_openssh_auth_failure.py` — **40 passed** (gồm ca tương thích Alert Factory).
-- `python -B -m pytest -q -p no:cacheprovider -rs` — **572 passed, 28 skipped, 3 warnings, 0 failed**.
-- 28 ca tích hợp tùy chọn cần PostgreSQL/Grafana/Compose cô lập được runner đánh dấu skip (1 SQL parity, 20 Grafana P7, 7 dashboard P6). Cả hai lệnh trả mã thoát 0.
+Kiểm thử ngày 21/12/2026 trên bản sao cô lập của head `ff4dd2b` cùng bản sửa xử lý syslog gộp (Python 3.12.16).
+
+- `python -B -m pytest -q -p no:cacheprovider tests/test_openssh_auth_failure.py` — **62 passed** (40 ca cũ + 22 ca mới).
+- `python -B -m pytest -q -p no:cacheprovider -rs` — **594 passed, 28 skipped, 4 warnings, 0 failed**. 28 ca tích hợp tùy chọn cần PostgreSQL/Grafana/Compose cô lập (1 SQL parity, 20 Grafana P7, 7 dashboard P6); không bật hạ tầng trong lượt này.
+- Ruff và `git diff --check` đạt.
+
+### Đối chiếu dữ liệu OpenSSH thật
+
+Dùng [OpenSSH_2k.log của Loghub](https://github.com/logpai/loghub/blob/master/OpenSSH/OpenSSH_2k.log), Git blob `587f66b1ebf40fd59f385addc69a8b0671f34b9c`, SHA-256 `1e4912727fa88245113d41b16a0cd25ceadba7f931e1c406542885b91254264f`. Parser thử nghiệm giữ nguyên message (kể cả dòng gộp), gán năm 2017 và múi giờ UTC vì log syslog không cung cấp hai thông tin này. Cả 2.000 dòng đều parse được, tạo 34 cửa sổ ở cả hai phiên bản.
+
+| Chỉ số | Trước sửa | Sau sửa |
+| --- | ---: | ---: |
+| Tổng lần xác thực thất bại | 518 | 528 |
+| Số cửa sổ cảnh báo với threshold 3 | 14 | 16 |
+| Số cửa sổ cảnh báo với threshold 5 | 10 | 12 |
+| Số cửa sổ cảnh báo với threshold 10 | 7 | 7 |
+
+Hai dòng tổng hợp ở dòng 30 và 285 mỗi dòng chứa 5 lần thất bại. Giá trị của hai cửa sổ tương ứng tăng từ 2 lên 7 và từ 1 lên 6. Đây là đối chiếu số đếm trên mẫu công khai, không phải phép đo độ chính xác phát hiện sự cố hay nghiệm thu H12/K19. Không sử dụng tập Test BGL chính thức.
 
 ## Phụ thuộc khi tích hợp chính thức
 
-- **H12** cung cấp parser OpenSSH để chuyển log thô sang Common Log Schema, gồm timestamp UTC theo giây, nguồn `openssh`, component `sshd` và nội dung `message` để P10 nhận diện. [Issue H12 #35](https://github.com/anhkiet7879/detect-anomaly-network-log/issues/35)
+- **H12** cung cấp parser OpenSSH để chuyển log thô sang Common Log Schema, gồm timestamp UTC theo giây, nguồn `openssh`, component `sshd` và nội dung `message` nguyên gốc (bao gồm dòng tổng hợp `message repeated N times`), không bung dòng lặp, để P10 nhận diện. [Issue H12 #35](https://github.com/anhkiet7879/detect-anomaly-network-log/issues/35)
 - **K19** tích hợp nguồn OpenSSH và Playbook tương ứng. Khi đưa P10 vào pipeline chính thức, bước tích hợp truyền ngưỡng vào detector và dùng kết quả theo cửa sổ để tạo cảnh báo theo [Alert Schema](alert_schema.md). [Issue K19 #7](https://github.com/anhkiet7879/detect-anomaly-network-log/issues/7)
