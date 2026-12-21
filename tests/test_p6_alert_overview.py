@@ -5,6 +5,7 @@ import os
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -69,7 +70,8 @@ def live_dashboard():
 
     grafana = "http://127.0.0.1:" + os.environ["P6_TEST_GRAFANA_PORT"]
     with requests.Session() as http, psycopg.connect(
-        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]), dbname="vnpt_log_p7",
+        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]),
+        dbname=os.getenv("P6_TEST_POSTGRES_DB", "vnpt_log_p7"),
         user="p7_grafana", password=os.environ["P7_GRAFANA_DB_PASSWORD"],
         connect_timeout=5, row_factory=dict_row,
     ) as db:
@@ -141,6 +143,31 @@ def test_all_panels_match_postgresql(live_dashboard, start, end, sources, severi
     assert sum(result[7][0].values()) == total
 
 
+def test_historical_alert_drilldown_with_relative_p7_default(live_dashboard):
+    _, http, grafana, panels = live_dashboard
+    row = query_panel(http, grafana, panels[1], START, END, ["bgl"], None)[0]
+    detail = urlsplit(row["detail_url"])
+    params = parse_qs(detail.query)
+    assert detail.path == "/d/p7-alert-detail"
+    assert params["var-alert_id"] == [row["alert_id"]]
+    start, end = int(params["from"][0]) // 1000, int(params["to"][0]) // 1000
+    assert START <= start < end <= END
+    http.get(grafana + row["detail_url"], timeout=10).raise_for_status()
+
+    response = http.get(grafana + "/api/dashboards/uid/p7-alert-detail", timeout=10)
+    response.raise_for_status()
+    dashboard = response.json()["dashboard"]
+    assert dashboard["time"] == {"from": "now-24h", "to": "now"}
+    panel = next(panel for panel in dashboard["panels"] if panel["id"] == 1)
+    target = dict(panel["targets"][0])
+    target["rawSql"] = target["rawSql"].replace(
+        "${alert_id:sqlstring}", format_selection([row["alert_id"]]))
+    summary = query_panel(http, grafana, {"targets": [target]}, start, end, None, None)
+    assert len(summary) == 1
+    assert summary[0]["alert_id"] == row["alert_id"]
+    assert summary[0]["source"] == "bgl"
+
+
 def test_ack_updates_open_kpi_and_table(live_dashboard):
     import psycopg
 
@@ -156,7 +183,8 @@ def test_ack_updates_open_kpi_and_table(live_dashboard):
     assert alert_status() == "OPEN"
     opened = panel_rows(3)[0]["Cảnh báo"]
     with psycopg.connect(
-        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]), dbname="vnpt_log_p7",
+        host="127.0.0.1", port=int(os.environ["P6_TEST_POSTGRES_PORT"]),
+        dbname=os.getenv("P6_TEST_POSTGRES_DB", "vnpt_log_p7"),
         user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"],
         connect_timeout=5, autocommit=True,
     ) as db:

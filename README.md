@@ -18,7 +18,7 @@
 ```text
 N3.10/
 ├── config/                  # Cấu hình YAML/INI, Grafana dashboards, Loki & severity rules
-│   └── grafana/             # Dashboards & provisioning (p6, p7)
+│   └── grafana/             # Dashboards & provisioning (P6, P7, P8)
 ├── data/                    # Dữ liệu mẫu, quarantine & đặc trưng cửa sổ
 │   ├── features/            # bgl_windows_A.parquet
 │   └── processed/           # bgl_episodes.csv, file quarantine
@@ -40,6 +40,45 @@ N3.10/
 ├── requirements-api.txt     # Thư viện Python cho FastAPI service
 └── README.md
 ```
+
+---
+
+### Khởi động hệ thống chung (P5/P6/P7/P8)
+
+Dùng Docker Compose V2. Với **project mới và volume rỗng**, sao chép `.env.example`
+thành `.env` nếu chưa tồn tại, sửa các mật khẩu phát triển thành mật khẩu riêng
+và bảo đảm `P7_GRAFANA_DB_PASSWORD` khác `POSTGRES_PASSWORD`. Không commit `.env`.
+
+```powershell
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps
+```
+
+Mở [Grafana](http://127.0.0.1:3000) (hoặc `GRAFANA_PORT` đã đặt), đăng nhập
+một lần và chọn P6, P7 hoặc P8. Cả ba dashboard được provision tự động;
+P6/P7 dùng chung PostgreSQL với role chỉ đọc `p7_grafana`, P8 dùng Loki
+cùng datasource `vnpt-loki` với P7. Không có seed hoặc nạp dataset tự động.
+Dữ liệu mới cần được nạp/xử lý qua pipeline tương ứng.
+
+Ba dashboard JSON và cấu hình datasource được quản lý trong
+[`config/grafana/`](config/grafana/). Xem [hướng dẫn provisioning P12](docs/p12-grafana-provisioning.md)
+để biết UID, cách cập nhật và kiểm thử dashboard khi dùng volume mới hoặc hiện hữu.
+
+Nếu cần thêm backend API, dùng `docker compose --profile api up -d --build --wait`.
+API vẫn kết nối cùng PostgreSQL bằng tài khoản ứng dụng có quyền ghi.
+
+**Cảnh báo nâng cấp volume có sẵn:** PostgreSQL chỉ chạy init hook khi
+khởi tạo volume trống. Với project hiện hữu, trước khi áp dụng cấu hình mới,
+xác minh project, mount, DB, mật khẩu đang dùng và backup dữ liệu. Giữ nguyên
+tên project/volume và thông số kết nối. Nếu thiếu hàm `alert_loki_bounds`
+hoặc role `p7_grafana`, thực hiện migration `database/init.sql` và hook
+`database/p7-grafana-role.sh` có kiểm soát theo [hướng dẫn P7](docs/p7-week5.md)
+trên đúng DB, sau đó kiểm tra quyền và datasource. Không xóa volume để chạy
+lại init hook và không seed lại dữ liệu demo.
+Các overlay `docker-compose.p6.yml`, `docker-compose.p7.yml` chỉ dành cho
+kiểm thử cô lập; không dùng chúng cho triển khai chung.
+Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `docker compose up -d`.
 
 ---
 

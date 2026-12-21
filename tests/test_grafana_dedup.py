@@ -1,4 +1,4 @@
-"""Exercise the provisioned dashboards against the isolated P7 Compose stack."""
+"""Exercise the provisioned dashboards against an isolated Compose stack."""
 
 import json
 import os
@@ -53,7 +53,8 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
                      ts_utc="9999-12-31T23:54:59Z", evidence="{}")
 
     with psycopg.connect(
-        host="127.0.0.1", port=35432, dbname="vnpt_log_p7",
+        host="127.0.0.1", port=int(os.getenv("P7_TEST_POSTGRES_PORT", "35432")),
+        dbname=os.getenv("P7_TEST_POSTGRES_DB", "vnpt_log_p7"),
         user=os.getenv("POSTGRES_USER", "vnpt"), password=os.environ["POSTGRES_PASSWORD"],
         connect_timeout=5,
     ) as db, db.cursor() as cursor:
@@ -61,14 +62,15 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
 
     events = [(-1, "before"), (0, "first"), (300, "second"), (600, "third"),
               (899, "last-second"), (900, "end"), (901, "after")]
-    push = requests.post("http://127.0.0.1:33100/loki/api/v1/push", json={"streams": [
+    loki = os.getenv("P7_TEST_LOKI_URL", "http://127.0.0.1:33100")
+    push = requests.post(f"{loki}/loki/api/v1/push", json={"streams": [
         {"stream": {"source": source, "fixture": fixture}, "values": [
             [str((start + offset) * 10**9), f"{fixture} {label}"] for offset, label in entries
         ]} for source, entries in [("bgl", events), ("openssh", [(300, "different-source")])]
     ]}, timeout=10)
     push.raise_for_status()
 
-    grafana = "http://127.0.0.1:33000"
+    grafana = os.getenv("P7_TEST_GRAFANA_URL", "http://127.0.0.1:33000")
     with requests.Session() as session:
         session.auth = (os.getenv("GRAFANA_ADMIN_USER", "admin"),
                         os.environ["GRAFANA_ADMIN_PASSWORD"])
@@ -107,6 +109,8 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         targets = {panel["id"]: panel["targets"][0] for panel in p7["panels"]}
         alert_var = {"alert_id": merged.alert_id}
         summary = query(targets[1], alert_var)
+        assert summary["alert_id"] == [merged.alert_id]
+        assert summary["playbook_id"] == [merged.playbook_id]
         (explore_url,) = summary["loki_url"]
         explore = urlsplit(explore_url)
         assert explore.path == "/explore"
@@ -167,6 +171,32 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         lines = {line for stream in logs.json()["data"]["result"] for _, line in stream["values"]}
         assert lines == {f"{fixture} {label}" for label in ("first", "second", "third", "last-second")}
 
+        p8 = session.get(f"{grafana}/api/dashboards/uid/p8-log-exploration", timeout=10)
+        p8.raise_for_status()
+        dashboard = p8.json()["dashboard"]
+        target = dashboard["panels"][0]["targets"][0]
+        assert target["datasource"]["uid"] == "vnpt-loki"
+        assert target["expr"] == "${logql:raw}"
+        assert target["maxLines"] == 500
+        search = f'{{source="bgl", fixture="{fixture}"}} |= "second"'
+        response = session.get(
+            f"{grafana}/api/datasources/proxy/uid/vnpt-loki/loki/api/v1/query_range",
+            params={"query": search, "start": start * 10**9, "end": end * 10**9,
+                    "limit": target["maxLines"]}, timeout=15,
+        )
+        response.raise_for_status()
+        found = {line for stream in response.json()["data"]["result"] for _, line in stream["values"]}
+        assert found == {f"{fixture} second", f"{fixture} last-second"}
+
+        query_url = f"{grafana}/api/datasources/proxy/uid/vnpt-loki/loki/api/v1/query_range"
+        params = {"start": start * 10**9, "end": end * 10**9, "limit": target["maxLines"]}
+        empty = session.get(query_url, params={**params, "query": search + ' |= "no-match"'}, timeout=15)
+        empty.raise_for_status()
+        assert empty.json()["data"]["result"] == []
+        invalid = session.get(query_url, params={**params, "query": "{source="}, timeout=15)
+        assert invalid.status_code == 400
+        assert "parse error" in invalid.text.lower()
+
 
 @pytest.mark.parametrize(("evidence", "expected"), [
     pytest.param({}, (1118765700, 1118766000), id="no-evidence"),
@@ -220,7 +250,8 @@ def postgres_loki_bounds(epoch, evidence):
     from psycopg.types.json import Jsonb
 
     with psycopg.connect(
-        host="127.0.0.1", port=35432, dbname="vnpt_log_p7", user="p7_grafana",
+        host="127.0.0.1", port=int(os.getenv("P7_TEST_POSTGRES_PORT", "35432")),
+        dbname=os.getenv("P7_TEST_POSTGRES_DB", "vnpt_log_p7"), user="p7_grafana",
         password=os.environ["P7_GRAFANA_DB_PASSWORD"], connect_timeout=5,
     ) as db:
         return db.execute("SELECT * FROM public.alert_loki_bounds(%s, %s)",
