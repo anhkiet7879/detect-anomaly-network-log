@@ -87,25 +87,49 @@ GROUP = {"rule_fatal": "luật", "mad_logs": "không GS", "iforest": "không GS"
 
 
 # ---------------------------------------------------------------- chấm điểm
+
 def metrics(y, pred):
     tp = int(((pred == 1) & (y == 1)).sum())
     fp = int(((pred == 1) & (y == 0)).sum())
     fn = int(((pred == 0) & (y == 1)).sum())
     tn = int(((pred == 0) & (y == 0)).sum())
+
     prec = tp / (tp + fp) if tp + fp else 0.0
     rec = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
     fpr = fp / (fp + tn) if fp + tn else 0.0
-    return dict(TP=tp, FP=fp, FN=fn, TN=tn, Precision=prec, Recall=rec, F1=f1, FPR=fpr)
+
+    denominator = np.sqrt(
+        (tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)
+    )
+    mcc = (
+        (tp * tn - fp * fn) / denominator
+        if denominator else 0.0
+    )
+
+    return dict(
+        TP=tp, FP=fp, FN=fn, TN=tn,
+        Precision=prec, Recall=rec,
+        F1=f1, FPR=fpr, MCC=mcc
+    )
 
 
 def table(rows):
-    head = f"  {'phương pháp':<11} {'nhóm':<9} {'TP':>4} {'FP':>5} {'FN':>4} " \
-           f"{'Precision':>9} {'Recall':>7} {'F1':>6} {'FPR':>7}"
+    head = (
+        f"  {'phương pháp':<11} {'nhóm':<9} {'TP':>4} {'FP':>5} "
+        f"{'FN':>4} {'TN':>5} {'Precision':>9} {'Recall':>7} "
+        f"{'F1':>6} {'FPR':>7} {'MCC':>7}"
+    )
     lines = [head, "  " + "-" * (len(head) - 2)]
+
     for name, r in rows:
-        lines.append(f"  {name:<11} {GROUP[name]:<9} {r['TP']:>4} {r['FP']:>5} {r['FN']:>4} "
-                     f"{r['Precision']:>9.3f} {r['Recall']:>7.3f} {r['F1']:>6.3f} {r['FPR']:>7.4f}")
+        lines.append(
+            f"  {name:<11} {GROUP[name]:<9} "
+            f"{r['TP']:>4} {r['FP']:>5} {r['FN']:>4} {r['TN']:>5} "
+            f"{r['Precision']:>9.3f} {r['Recall']:>7.3f} "
+            f"{r['F1']:>6.3f} {r['FPR']:>7.4f} {r['MCC']:>7.3f}"
+        )
+
     return lines
 
 
@@ -183,7 +207,7 @@ def main():
     preds.to_csv(pred_path, index=False)
     p(f"Đã ghi dự đoán từng cửa sổ test: {pred_path}")
 
-    text = "\n".join(out)
+    text = "\n".join(line.rstrip() for line in out)
     print(text)
     with open(os.path.join(args.report_dir, "step3_summary.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")

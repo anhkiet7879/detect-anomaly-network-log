@@ -1,11 +1,15 @@
 ===== MVP BƯỚC 2: CỬA SỔ 5 PHÚT + ĐẶC TRƯNG BỘ A =====
-Đầu vào: data\processed\bgl_first20.csv  (949,592 dòng)
-Mốc chia học/test: line_no 474,796
-Số đặc trưng (f_...): 18
+Đầu vào: data\processed\bgl_first20.csv (949,592 dòng)
+Mốc line_no yêu cầu: 474,796
+Timestamp chia thực: 1118766900
+Độ dài cửa sổ: 5 phút
+Số components lấy từ Learn: 7
+Số đặc trưng (f_...): 17
+Số cửa sổ giao nhau Learn/Test: 0
 
 phần   từ                   đến                   cửa sổ  có log  alert  %alert
 train  2005-06-03T22:40:00Z 2005-06-12T12:55:00Z   2,476     527    112   4.52%
-val    2005-06-12T13:00:00Z 2005-06-14T16:35:00Z     620      78     12   1.94%
+val    2005-06-12T13:00:00Z 2005-06-14T16:30:00Z     619      77     12   1.94%
 test   2005-06-14T16:35:00Z 2005-06-25T10:30:00Z   3,096     829     24   0.78%
 
 Loại alert trong train: APPREAD, KERNDTLB, KERNMC, KERNRTSP
