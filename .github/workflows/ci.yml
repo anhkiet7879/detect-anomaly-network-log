@@ -111,7 +111,7 @@ jobs:
 
               mounts = svcs["grafana"].get("volumes", [])
               for uid in ("p6-sample-alerts", "p7-alert-detail", "p8-log-exploration"):
-                  matches = [v for v in mounts if str(v.get("source", "")).endswith(f"/{uid}.json")]
+                  matches = [v for v in mounts if str(v.get("source", "")).replace("\\", "/").endswith(f"/{uid}.json")]
                   assert len(matches) == 1 and matches[0].get("read_only") is True, f"{name}: {uid} mount"
               role_hooks = [
                   v for v in svcs["postgres"].get("volumes", [])
@@ -229,6 +229,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Grafana provisioning test dependencies
+        run: python -m pip install pytest PyYAML requests
 
       - uses: docker/setup-buildx-action@v3
 
@@ -349,6 +356,14 @@ jobs:
                               time.sleep(2)
                       else:
                           raise RuntimeError(f"Unified Grafana/Loki not ready: {last_err}")
+
+                      # Compare live provisioned dashboards to the authored JSON.
+                      subprocess.run(
+                          ["python", "-m", "pytest", "-q", "tests/test_grafana_provisioning.py"],
+                          env={**env, "P12_COMPOSE_TEST": "1",
+                               "P12_TEST_GRAFANA_URL": "http://127.0.0.1:3000"},
+                          check=True,
+                      )
 
                       # Test the actual Grafana DB identity over TCP without changing rows.
                       result = subprocess.check_output(
