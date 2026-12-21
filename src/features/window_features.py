@@ -86,7 +86,7 @@ def template_features(lines, idx, train_counts, rare_max=10):
     tid = lines["template_id"]
     is_new = tid == -1
     n_train = tid.map(train_counts).fillna(0)
-    is_rare = (~is_new) & (n_train < rare_max)
+    is_rare = (tid >= 1) & (n_train > 0) & (n_train < rare_max)
 
     w = lines["win"]
     out = pd.DataFrame({

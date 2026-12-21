@@ -43,7 +43,9 @@ import csv
 import os
 import re
 from collections import Counter
+from contextlib import ExitStack
 from datetime import datetime, timezone
+from typing import Any, Dict, Iterator, Optional
 
 # ---------------------------------------------------------------- cấu hình
 RX = re.compile(
@@ -89,11 +91,8 @@ def local_offset_hours(epoch, t):
 
 
 def count_lines(path):
-    n = 0
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            n += chunk.count(b"\n")
-    return n
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return sum(1 for _ in f)
 
 
 def table(counter_2d, rows, cols, title_row, width=11):
@@ -103,6 +102,126 @@ def table(counter_2d, rows, cols, title_row, width=11):
     for r in rows:
         out.append(f"  {r:<12}" + "".join(f"{counter_2d[(r, c)]:>{width},}" for c in cols))
     return out
+
+
+def _is_valid_bgl_calendar(date_str: str, time_str: str) -> None:
+    """Kiểm tra tính hợp lệ lịch của trường Date (YYYY.MM.DD) và Time (YYYY-MM-DD-HH.MM.SS.ffffff)."""
+    datetime(int(date_str[0:4]), int(date_str[5:7]), int(date_str[8:10]))
+    datetime(
+        int(time_str[0:4]),
+        int(time_str[5:7]),
+        int(time_str[8:10]),
+        int(time_str[11:13]),
+        int(time_str[14:16]),
+        int(time_str[17:19]),
+        int(time_str[20:26]),
+    )
+
+
+def _match_to_record(m: re.Match[str], line_no: int) -> Optional[Dict[str, Any]]:
+    """Chuyển kết quả khớp regex RX thành bản ghi Common Log Schema 12 cột; trả None nếu timestamp lỗi."""
+    ep = int(m["epoch"])
+    try:
+        ts_utc = iso_utc(ep)
+        _is_valid_bgl_calendar(m["date"], m["time"])
+    except (ValueError, OSError, OverflowError):
+        return None
+
+    level = m["level"]
+    label = m["label"]
+    is_alert = 0 if label == "-" else 1
+    return {
+        "line_no": int(line_no),
+        "source": "bgl",
+        "ts_epoch": ep,
+        "ts_utc": ts_utc,
+        "node": m["node"],
+        "component": m["component"],
+        "log_type": m["type"],
+        "severity_raw": level,
+        "severity_norm": SEVERITY_MAP.get(level, ""),
+        "message": m["content"] or "",
+        "gt_alert_type": label if is_alert else "NORMAL",
+        "gt_is_alert": is_alert,
+    }
+
+
+def _is_same_path(path_a: str | os.PathLike[str], path_b: str | os.PathLike[str]) -> bool:
+    """Kiểm tra hai đường dẫn có trỏ cùng một tệp (kể cả qua đường dẫn tương đối/symlink)."""
+    a = os.fspath(path_a)
+    b = os.fspath(path_b)
+    try:
+        if os.path.samefile(a, b):
+            return True
+    except OSError:
+        pass
+    norm_a = os.path.normcase(os.path.realpath(os.path.abspath(a)))
+    norm_b = os.path.normcase(os.path.realpath(os.path.abspath(b)))
+    return norm_a == norm_b
+
+
+def parse_bgl_line(raw_line: str, line_no: int) -> Optional[Dict[str, Any]]:
+    """Parse một dòng log BGL thô; trả None nếu dòng không khớp định dạng hoặc timestamp lỗi."""
+    m = RX.match(raw_line.rstrip("\r\n"))
+    if not m:
+        return None
+    return _match_to_record(m, line_no)
+
+
+def _iter_parse_bgl_lines(
+    path: str | os.PathLike[str],
+    start_line: int,
+    max_lines: Optional[int],
+    quarantine_path: Optional[str | os.PathLike[str]],
+) -> Iterator[Dict[str, Any]]:
+    """Generator đọc streaming từng dòng BGL từ đĩa (không nạp cả file vào RAM)."""
+    with ExitStack() as stack:
+        f = stack.enter_context(open(path, encoding="utf-8", errors="replace"))
+        fq = None
+        if quarantine_path is not None:
+            q_path = os.fspath(quarantine_path)
+            if _is_same_path(path, q_path):
+                raise ValueError("quarantine_path không được trùng với file log đầu vào")
+            q_dir = os.path.dirname(q_path)
+            if q_dir:
+                os.makedirs(q_dir, exist_ok=True)
+            fq = stack.enter_context(open(q_path, "w", encoding="utf-8"))
+
+        n_read = 0
+        for i, raw in enumerate(f):
+            if i < start_line:
+                continue
+            if max_lines is not None and n_read >= max_lines:
+                break
+            n_read += 1
+            line = raw.rstrip("\r\n")
+            rec = parse_bgl_line(line, i)
+            if rec is None:
+                if fq is not None:
+                    fq.write(f"{i}\t{line}\n")
+                continue
+            yield rec
+
+
+def iter_parse_bgl(
+    path: str | os.PathLike[str],
+    *,
+    start_line: int = 0,
+    max_lines: Optional[int] = None,
+    quarantine_path: Optional[str | os.PathLike[str]] = None,
+) -> Iterator[Dict[str, Any]]:
+    """Đọc streaming file BGL.log từng dòng thành các bản ghi 12 cột."""
+    if start_line < 0:
+        raise ValueError("start_line phải >= 0")
+    if max_lines is not None and max_lines < 0:
+        raise ValueError("max_lines phải >= 0")
+    abs_path = os.path.abspath(os.fspath(path))
+    abs_quarantine = (
+        os.path.abspath(os.fspath(quarantine_path)) if quarantine_path is not None else None
+    )
+    if abs_quarantine is not None and _is_same_path(abs_path, abs_quarantine):
+        raise ValueError("quarantine_path không được trùng với file log đầu vào")
+    return _iter_parse_bgl_lines(abs_path, start_line, max_lines, abs_quarantine)
 
 
 # ---------------------------------------------------------------- chính
@@ -158,24 +277,24 @@ def main():
             n_read += 1
             line = raw.rstrip("\r\n")
             m = RX.match(line)
-            if not m:
+            rec = _match_to_record(m, i) if m else None
+            if rec is None:
                 n_bad += 1
                 fq.write(f"{i}\t{line}\n")
                 continue
             n_ok += 1
 
-            ep = int(m["epoch"])
-            node = m["node"]
-            comp = m["component"]
-            ltype = m["type"]
-            level = m["level"]
-            msg = m["content"] or ""
+            ep = rec["ts_epoch"]
+            node = rec["node"]
+            comp = rec["component"]
+            ltype = rec["log_type"]
+            level = rec["severity_raw"]
+            msg = rec["message"]
+            norm = rec["severity_norm"]
+            is_alert = rec["gt_is_alert"]
             label = m["label"]
-            is_alert = 0 if label == "-" else 1
-            norm = SEVERITY_MAP.get(level, "")
 
-            w.writerow([i, "bgl", ep, iso_utc(ep), node, comp, ltype, level, norm, msg,
-                        label if is_alert else "NORMAL", is_alert])
+            w.writerow([rec[col] for col in COLUMNS])
 
             # ---- kiểm tra chất lượng
             if first_epoch is None:
