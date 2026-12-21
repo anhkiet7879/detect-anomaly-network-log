@@ -3,6 +3,7 @@ test_isolation_forest.py — Kiểm thử đơn vị cho [H7] src/models/isolati
 Chạy: python -m pytest tests/test_isolation_forest.py -v
 """
 
+import json
 import os
 import sys
 
@@ -36,6 +37,68 @@ def _empty(n=50, start=9_000_000):
     return pd.DataFrame(
         {"ts_epoch": start + 300 * np.arange(n), "f_n_logs": 0, "f_sev_FATAL": 0, "f_sev_INFO": 0, "y": 0}
     )
+
+
+def test_window_sec_default_and_roundtrip(tmp_path):
+    model = IsolationForestModel(FEATS).fit(_normal())
+    assert model.window_sec == 300
+    assert model.get_params()["window_sec"] == 300
+    assert model.manifest()["window_sec"] == 300
+    model.save(tmp_path)
+    assert IsolationForestModel.load(tmp_path).window_sec == 300
+
+
+def test_save_rejects_mutated_window_sec_preserving_artifacts(tmp_path):
+    model = IsolationForestModel(FEATS, n_estimators=5).fit(_normal())
+    model.save(tmp_path)
+    original = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    model.window_sec = -1
+    with pytest.raises(ValueError, match="window_sec"):
+        model.save(tmp_path)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == original
+    assert IsolationForestModel.load(tmp_path).window_sec == 300
+
+
+def test_window_sec_from_config_and_override(tmp_path):
+    config = tmp_path / "detection.yaml"
+    config.write_text("alert_engine:\n  window_duration_sec: 600\n", encoding="utf-8")
+    assert IsolationForestModel.from_config(FEATS, detection_config=config).window_sec == 600
+    assert IsolationForestModel.from_config(FEATS, detection_config=config, window_sec=900).window_sec == 900
+    assert IsolationForestModel.from_config().window_sec == 300
+
+
+@pytest.mark.parametrize("bad", [0, -300, True, 300.5, np.timedelta64(300, "s")])
+def test_rejects_invalid_window_sec(bad):
+    with pytest.raises(ValueError, match="window_sec"):
+        IsolationForestModel(FEATS, window_sec=bad)
+
+
+def test_rejects_non_mapping_alert_engine(tmp_path):
+    config = tmp_path / "detection.yaml"
+    config.write_text("alert_engine: []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="alert_engine"):
+        IsolationForestModel.from_config(FEATS, detection_config=config)
+
+
+@pytest.mark.parametrize(
+    "top, param, expected",
+    [(600, 300, None), (600, None, 600), (None, 600, 600), (None, None, 300)],
+)
+def test_load_window_sec_manifest_variants(tmp_path, top, param, expected):
+    IsolationForestModel(FEATS, n_estimators=5).fit(_normal()).save(tmp_path)
+    path = tmp_path / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for section, value in ((manifest, top), (manifest["params"], param)):
+        if value is None:
+            section.pop("window_sec", None)
+        else:
+            section["window_sec"] = value
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    if expected is None:
+        with pytest.raises(ValueError, match="window_sec"):
+            IsolationForestModel.load(tmp_path)
+    else:
+        assert IsolationForestModel.load(tmp_path).window_sec == expected
 
 
 def test_fit_predict_flags_obvious_outlier_and_few_normals():
