@@ -96,6 +96,20 @@ def test_portable_dashboard_contract(uid):
     )
 
 
+def test_grafana_waits_for_read_only_p11_preflight():
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    preflight = services["grafana-preflight"]
+    grafana = services["grafana"]
+    assert grafana["depends_on"]["grafana-preflight"]["condition"] == "service_completed_successfully"
+    assert preflight["depends_on"]["postgres"]["condition"] == "service_healthy"
+    for pg_key, grafana_key in (
+        ("PGUSER", "POSTGRES_USER"), ("PGDATABASE", "POSTGRES_DB"), ("PGPASSWORD", "POSTGRES_PASSWORD"),
+    ):
+        assert preflight["environment"][pg_key] == grafana["environment"][grafana_key]
+    assert all(mount.endswith(":ro") for mount in preflight["volumes"])
+    assert "./config/grafana/dashboards/p6-sample-alerts.json:/p11/p6.json:ro" in preflight["volumes"]
+
+
 def test_providers_and_datasources_match_read_only_compose_mounts():
     config = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     mounts = config["services"]["grafana"]["volumes"]

@@ -55,13 +55,13 @@ Evidence, Playbook và LogQL.
 Sửa JSON trực tiếp trong Git, giữ datasource UID và các liên kết đang dùng.
 Khi xuất JSON từ một Grafana đang chạy, loại bỏ database ID, dữ liệu phiên
 triển khai và cấu hình phụ thuộc máy. Chạy kiểm thử trước khi cập nhật.
-Xác minh tên project, volume và các biến kết nối đang dùng rồi chạy
-`docker compose up -d --wait` với đúng project đó. Grafana cập nhật dashboard
-được quản lý bằng file theo UID, giữ dữ liệu trong volume PostgreSQL và Loki.
-Trước khi dùng P6 có bảng KPI, áp dụng [migration P11](p11-metric-windows.md) nếu volume đã tồn tại.
-Nếu volume PostgreSQL có từ trước P9, thực hiện migration có kiểm soát theo
-[hướng dẫn P7](p7-week5.md) sau khi sao lưu. Dừng bằng `docker compose stop`
-để giữ volume.
+Xác minh tên project, volume và các biến kết nối đang dùng, rồi sao lưu dữ
+liệu. Nếu volume PostgreSQL có từ trước P9, thực hiện migration có kiểm soát
+theo [hướng dẫn P7](p7-week5.md) trước P11. Với volume đã tồn tại, giữ Grafana
+cũ đang chạy và thực hiện [migration cùng preflight P11](p11-metric-windows.md#migration-và-quyền)
+trên đúng project. Chỉ sau khi cả hai đạt mới chạy `docker compose up -d --wait`
+để Grafana provision dashboard P6 mới theo UID. Nếu preflight thất bại, giữ
+Grafana cũ và kiểm tra nguyên nhân. Dừng bằng `docker compose stop` để giữ volume.
 
 Drilldown SQL dùng đường dẫn bắt đầu từ root (`/d/...` và `/explore`). Cấu
 hình hiện tại dành cho Grafana ở root URL. Triển khai dưới reverse proxy

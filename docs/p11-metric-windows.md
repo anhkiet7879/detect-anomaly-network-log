@@ -85,32 +85,42 @@ persist_metric_windows sau khi contract adapter được duyệt.
 
 ## Migration và quyền
 
-Stack mới: Compose chạy `03-p11-metric-windows.sql` sau init schema và hook role
-P7. Volume đã tồn tại: entrypoint **không** tự chạy tác vụ init mới. Trước khi
-provision P6 mới, xác minh project, DB, mount, schema/role, backup có thể đọc
-và checksum dữ liệu. Duyệt sử dụng riêng project nghiệm thu hiện có; áp dụng
-file SQL bằng psql của DB owner với ON_ERROR_STOP, chạy lại một lần để kiểm
-tính lặp, rồi nghiệm thu P6. Không chạy vào `bgl-real-demo`.
+Với stack mới, Compose chạy `03-p11-metric-windows.sql` sau init schema và hook
+role P7. Sau khi PostgreSQL sẵn sàng, `grafana-preflight` đăng nhập qua TCP bằng
+`p7_grafana`, kiểm tra schema, quyền và SQL của dashboard P6 trong transaction
+chỉ đọc. Compose chỉ khởi động Grafana khi preflight trả mã 0.
+
+Với volume hiện có, entrypoint không chạy lại các file init. Giữ Grafana cũ
+đang phục vụ trên cấu hình cũ. Xác minh project, DB, mount, schema và role. Tạo
+backup có thể đọc và ghi lại checksum dữ liệu. Chạy migration thủ công bằng DB
+owner trên PostgreSQL đang chạy. Sau đó chạy riêng preflight trên cùng project
+trước khi dùng `up` để provision P6 mới. Khi migration hoặc preflight thất bại,
+dừng nâng cấp và giữ Grafana cũ. Không chạy migration vào `bgl-real-demo`.
 
 Ví dụ PowerShell, chỉ sau khi xác minh đúng project và thông tin DB của stack
 nghiệm thu (cổng và env phải khớp bản đã kiểm kê):
 
 ```powershell
-$project = 'n310-p12-acceptance'
-docker compose -p $project ps
-# Đối chiếu project/container/volume và backup trước khi tiếp tục.
-# Dùng đường dẫn file ở worktree P11 đã review.
+$compose = @('-p', 'n310-p12-acceptance')
+# Dùng file Compose P11 và thêm đúng các -f overlay cùng env của project đã kiểm kê.
+docker compose @compose ps
+# Chỉ tiếp tục sau khi đối chiếu project/container/volume và xác minh backup.
 Get-Content -Raw database/p11-metric-windows.sql |
-    docker compose -p $project exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-# Kiểm tra exit code, các quyền và checksum. Sau đó mới provision P6 mới.
+    docker compose @compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+if ($LASTEXITCODE -ne 0) { throw 'P11 migration failed' }
+# Kiểm tra checksum trước khi provision. Lặp migration trong lượt nghiệm thu.
+docker compose @compose run --rm --no-deps grafana-preflight
+if ($LASTEXITCODE -ne 0) { throw 'P11 Grafana preflight failed' }
+docker compose @compose up -d --wait
 ```
 
 Role `p7_grafana` được SELECT metric_windows và chỉ cột source trong
-log_windows để hỗ trợ lựa chọn nguồn, không cấp quyền ghi. Migration chỉ thêm
-bảng/index/quyền; không xóa hoặc chỉnh alert/log_windows hiện có. Nếu migration
-thất bại toàn transaction rollback. Nếu deployment đã thành công nhưng cần quay
-lại, trước hết phục hồi JSON/Compose cũ, giữ metric_windows và backup; chỉ thu
-hồi grants hoặc xóa bảng riêng khi có duyệt và đã xuất dữ liệu.
+log_windows để hỗ trợ lựa chọn nguồn. Migration kiểm tra danh sách cột, kiểu,
+nullability, khóa chính và các CHECK của `metric_windows`. Schema lệch làm
+transaction rollback và cần kiểm tra thủ công. Migration giữ nguyên bảng cùng
+dữ liệu hiện có. Nếu cần quay lui sau provision, phục hồi JSON/Compose cũ và
+giữ `metric_windows` cùng backup. Chỉ thu hồi grant hoặc xóa bảng khi có duyệt
+và đã xuất dữ liệu. Dùng luồng Compose có dependency preflight để provision.
 
 ## Dashboard
 
@@ -143,8 +153,11 @@ trình bị kill phải kiểm kê và dọn đúng fixture trên DB nghiệm th
 dashboard panel 9, source/time/multi-source, null vs zero và không lọc KPI theo
 severity; KPI cảnh báo không tăng khi chỉ có measurement. Test SQL kiểm replay
 và phân quyền ngay trong transaction rollback.
-Chạy regression suite, fresh/existing schema, migration hai lần và restart;
-kiểm tra provisioning 14 panel (P6=9, P7=4, P8=1).
+Chạy regression suite và kiểm tra fresh init. Trên volume trước P11 có fixture,
+xác nhận preflight thất bại trước migration và Grafana cũ giữ 8 panel. Sau hai
+lượt migration, xác nhận preflight đạt, Grafana có 14 panel (P6=9, P7=4, P8=1)
+và checksum dữ liệu cũ giữ nguyên sau restart. Test schema drift chạy trong
+transaction rollback trên DB nghiệm thu cô lập.
 Chưa đóng Issue #46 cho tới khi H12/K20/K21 xác nhận các hợp đồng cần thiết
 và nghiệm thu phạm vi thật theo kế hoạch.
 

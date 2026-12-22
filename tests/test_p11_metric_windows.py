@@ -1,9 +1,12 @@
 """P11 independent aggregation, SQL and dashboard contracts."""
+from contextlib import contextmanager
 from dataclasses import replace
 import json
 import math
 import os
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from uuid import uuid4
 
@@ -12,6 +15,7 @@ from src.storage.metric_windows import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "database/p11-metric-windows.sql"
 START = 1735689600  # 2025-01-01T00:00:00Z; synthetic, not VNPT data.
 
 
@@ -124,6 +128,103 @@ class TestMetricDashboard(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("P11_COMPOSE_TEST") == "1", "Requires explicit isolated P11 acceptance DB")
 class TestMetricPostgres(unittest.TestCase):
+    @contextmanager
+    def migration_database(self):
+        import psycopg
+        from psycopg import sql
+        from psycopg.conninfo import make_conninfo
+
+        owner_dsn = os.environ["P11_TEST_PG_DSN"]
+        name = f"p11_migration_{uuid4().hex}"
+        database = sql.Identifier(name)
+        dsn = make_conninfo(owner_dsn, dbname=name)
+        with psycopg.connect(owner_dsn, autocommit=True) as owner:
+            owner.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(database))
+            try:
+                with psycopg.connect(dsn, autocommit=True) as conn:
+                    conn.execute("CREATE TABLE public.log_windows (source text)")
+                    conn.execute(MIGRATION.read_text(encoding="utf-8"))
+                    rows = aggregate_metric_windows([
+                        sample(source="p11-synthetic", series_key="synthetic-migration", unit="test-unit"),
+                    ])
+                    self.assertEqual(persist_metric_windows(conn, rows), (1, 0))
+                    yield conn, dsn
+            finally:
+                owner.execute(sql.SQL("DROP DATABASE {}").format(database))
+
+    def run_migration(self, dsn):
+        # A separate process runs the whole SQL file with its own transaction.
+        # On error it exits nonzero and closing its connection rolls back the migration.
+        command = """
+import os
+from pathlib import Path
+import sys
+import psycopg
+
+with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
+    conn.execute(Path(sys.argv[1]).read_text(encoding="utf-8"))
+"""
+        return subprocess.run(
+            [sys.executable, "-B", "-c", command, str(MIGRATION)],
+            env={**os.environ, "P11_TEST_PG_DSN": dsn}, capture_output=True, text=True, check=False,
+        )
+
+    def test_migration_rejects_writer_incompatible_drift_without_changing_rows(self):
+        for ddl, reason in (
+            ("ALTER TABLE public.metric_windows ADD UNIQUE (source)", "unique index"),
+            ("CREATE UNIQUE INDEX synthetic_unique_source ON public.metric_windows (source)", "unique index"),
+            (
+                "ALTER TABLE public.metric_windows DROP COLUMN unit, ADD COLUMN unit VARCHAR(64) "
+                "GENERATED ALWAYS AS ('test-unit'::varchar(64)) STORED NOT NULL",
+                "generated",
+            ),
+        ):
+            with self.subTest(ddl=ddl), self.migration_database() as (conn, dsn):
+                conn.execute(ddl)
+                # A failed migration must also roll back recreation of the validator.
+                conn.execute("DROP FUNCTION public.p11_assert_metric_windows_schema()")
+                rows = "SELECT to_jsonb(m) FROM public.metric_windows m"
+                before = conn.execute(rows).fetchall()
+                self.assertEqual(len(before), 1)
+                result = self.run_migration(dsn)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("P11 schema drift", result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(conn.execute(rows).fetchall(), before)
+                self.assertEqual(
+                    conn.execute("SELECT to_regprocedure('public.p11_assert_metric_windows_schema()')").fetchone(),
+                    (None,),
+                )
+
+    def test_migration_repeats_with_regular_index_and_preserves_rows(self):
+        with self.migration_database() as (conn, dsn):
+            conn.execute("CREATE INDEX synthetic_source_lookup ON public.metric_windows (source)")
+            rows = "SELECT to_jsonb(m) FROM public.metric_windows m"
+            before = conn.execute(rows).fetchall()
+            for _ in range(2):
+                result = self.run_migration(dsn)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(conn.execute(rows).fetchall(), before)
+
+    def test_schema_assertion_rejects_drift(self):
+        import psycopg
+
+        assertion = "SELECT public.p11_assert_metric_windows_schema()"
+        with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
+            conn.execute(assertion)
+            for drift, reason in (
+                ("DROP COLUMN unit", "columns"),
+                ("ALTER COLUMN unit TYPE text", "columns"),
+                ("ALTER COLUMN unit DROP NOT NULL", "columns"),
+                ("DROP CONSTRAINT metric_windows_pkey", "primary key"),
+                ("DROP CONSTRAINT metric_windows_sample_count_check", "check constraints"),
+            ):
+                with self.subTest(drift=drift), conn.transaction(force_rollback=True):
+                    conn.execute(f"ALTER TABLE public.metric_windows {drift}")
+                    with self.assertRaisesRegex(psycopg.errors.RaiseException, f"P11 schema drift: .*{reason}"):
+                        conn.execute(assertion)
+                conn.execute(assertion)
+
     def test_storage_replay_sql_and_read_only_role(self):
         import psycopg
 
