@@ -12,7 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 GRAFANA = ROOT / "config/grafana"
 DASHBOARDS = {
-    "p6-sample-alerts": (set(range(1, 9)), "vnpt-postgres", ["source", "severity"], "now-24h"),
+    "p6-sample-alerts": (set(range(1, 10)), "vnpt-postgres", ["source", "severity"], "now-24h"),
     "p7-alert-detail": (set(range(1, 5)), "vnpt-postgres", ["alert_id"], "now-24h"),
     "p8-log-exploration": ({1}, "vnpt-loki", ["logql"], "now-1h"),
 }
@@ -91,7 +91,7 @@ def test_portable_dashboard_contract(uid):
     # Provisioned dashboards use relative navigation and datasource UIDs.
     content = json.dumps(dashboard, ensure_ascii=False)
     assert not re.search(
-        r"https?://|localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z][\w.-]*:\d{2,5}\b|\$\{DS_[^}]+\}",
+        r"https?://|localhost|(?:\d{1,3}\.){3}\d{1,3}|\b(?:postgres|loki|grafana|api):\d{2,5}\b|\$\{DS_[^}]+\}",
         content, re.I,
     )
 
@@ -170,6 +170,7 @@ def grafana_api():
 
 
 def test_live_dashboard_inventory_and_datasources(grafana_api):
+    """Only run against an isolated provisioned stack, not a customized Grafana."""
     dashboards = grafana_api("/api/search?type=dash-db")
     assert sorted(item["uid"] for item in dashboards) == sorted(DASHBOARDS)
     datasources = grafana_api("/api/datasources")

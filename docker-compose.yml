@@ -14,6 +14,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/p7-grafana-role.sh:/docker-entrypoint-initdb.d/02-p7-grafana-role.sh:ro
+      - ./database/p11-metric-windows.sql:/docker-entrypoint-initdb.d/03-p11-metric-windows.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -39,7 +40,7 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_local}
       POSTGRES_DB: ${POSTGRES_DB:-vnpt_log}
-      # Grafana reads alerts; only the application/API uses the writer account.
+      # Grafana reads alerts and metric aggregates; only the application/API uses the writer account.
       POSTGRES_USER: p7_grafana
       POSTGRES_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:-p7_grafana_local}
     ports:
