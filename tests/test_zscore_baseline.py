@@ -1,4 +1,5 @@
 import math
+from decimal import Decimal, InvalidOperation, localcontext
 
 import numpy as np
 import pandas as pd
@@ -34,6 +35,132 @@ def test_threshold_is_strict_and_feature_column_is_configurable():
     assert scores[0] == 0.0
     assert scores[1] > 0.0
     np.testing.assert_array_equal(predictions, [0, 1])
+
+
+@pytest.mark.parametrize("stage", ["fit", "predict"])
+@pytest.mark.parametrize("invalid", [
+    np.nan, np.inf, -np.inf, -1, Decimal("-1e-1000"), "-1e-1000", pd.NA, "bad", True, 1 + 2j,
+    pytest.param(b"-1e-1000", id="bytes_underflow"),
+    pytest.param(bytearray(b"-1e-1000"), id="bytearray_underflow"),
+    pytest.param(memoryview(b"-1e-1000"), id="memoryview_underflow"),
+    pytest.param(b"1", id="bytes_positive"),
+    pytest.param(bytearray(b"1"), id="bytearray_positive"),
+    pytest.param(memoryview(b"1"), id="memoryview_positive"),
+    pytest.param(Decimal("sNaN"), id="decimal_snan"),
+    pytest.param("-1e-9999999999999999999", id="decimal_exponent_overflow"),
+])
+def test_rejects_invalid_feature_values_without_changing_state(stage, invalid):
+    detector = ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+    state = (detector.median_, detector.mad_)
+    frame = pd.DataFrame({"f_n_logs": pd.Series([1, invalid, 3], dtype=object)})
+
+    with pytest.raises(ValueError, match="f_n_logs"):
+        getattr(detector, stage)(frame)
+    assert (detector.median_, detector.mad_) == state
+
+
+@pytest.mark.parametrize("stage", ["fit", "predict"])
+@pytest.mark.parametrize("invalid", [
+    pytest.param(Decimal("sNaN"), id="decimal_snan"),
+    pytest.param("-1e-9999999999999999999", id="decimal_exponent_overflow"),
+])
+def test_rejects_invalid_decimal_with_trap_disabled(stage, invalid):
+    detector = ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+    state = (detector.median_, detector.mad_)
+    frame = pd.DataFrame({"f_n_logs": [invalid]})
+    with localcontext() as context:
+        context.traps[InvalidOperation] = False
+        with pytest.raises(ValueError, match="f_n_logs"):
+            getattr(detector, stage)(frame)
+    assert (detector.median_, detector.mad_) == state
+
+
+@pytest.mark.parametrize("values", [
+    pd.Series([True]), pd.Series([1 + 2j]), pd.Series([pd.Timestamp("2026-01-01")]),
+    pd.Series([pd.Timedelta(seconds=1)]), pd.Series([1, pd.NA], dtype="Int64"),
+])
+def test_rejects_invalid_feature_dtypes(values):
+    with pytest.raises(ValueError, match="f_n_logs"):
+        ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": values}))
+
+
+@pytest.mark.parametrize("stage", ["fit", "predict"])
+def test_rejects_missing_or_duplicate_columns(stage):
+    detector = ZScoreBaselineDetector(feature_col="count").fit(pd.DataFrame({"count": [1, 3, 7]}))
+    with pytest.raises(KeyError, match="count"):
+        getattr(detector, stage)(pd.DataFrame({"unrelated": [1]}))
+    for columns in (["count", "count"], ["count", "other", "other"]):
+        duplicate = pd.DataFrame([[1] * len(columns)], columns=columns)
+        with pytest.raises(ValueError, match="duplicate"):
+            getattr(detector, stage)(duplicate)
+
+
+@pytest.mark.parametrize("threshold", [-1, np.nan, np.inf, -np.inf, True, np.bool_(False), None, "3", 1j])
+def test_rejects_invalid_threshold(threshold):
+    with pytest.raises(ValueError, match="threshold"):
+        ZScoreBaselineDetector(threshold=threshold)
+
+
+def test_rejects_invalid_threshold_assigned_after_fit():
+    detector = ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+    detector.threshold = np.nan
+    with pytest.raises(ValueError, match="threshold"):
+        detector.predict(pd.DataFrame({"f_n_logs": [10]}))
+
+
+def test_rejects_invalid_registered_threshold(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "PROJECT_ROOT", str(tmp_path))
+    config = tmp_path / "experiment.yaml"
+    config.write_text("data: {}\nleakage_prevention:\n  buffer_gap_mins: 60\n  clean_train_only: true\n", encoding="utf-8")
+    detection = tmp_path / "detection.yaml"
+    detection.write_text("zscore:\n  threshold_medium: true\n", encoding="utf-8")
+    evaluation = EvaluationRunner(str(config), detection_config_path=str(detection))
+    with pytest.raises(ValueError, match="threshold"):
+        evaluation.get_registered_detectors()
+
+
+def test_reset_clears_learned_state_and_preserves_configuration():
+    detector = ZScoreBaselineDetector(feature_col="count", threshold=2.0)
+    detector.fit(pd.DataFrame({"count": [1, 3, 7]}))
+    assert (detector.median_, detector.mad_) != (0.0, 1.0)
+    detector.reset()
+    assert (detector.median_, detector.mad_) == (0.0, 1.0)
+    assert detector.feature_col == "count" and detector.threshold == 2.0
+    test = pd.DataFrame({"count": [0, 3, 100]})
+    fresh = ZScoreBaselineDetector(feature_col="count", threshold=2.0)
+    expected_labels, expected_scores = fresh.predict(test)
+    labels, scores = detector.predict(test)
+    np.testing.assert_array_equal(labels, expected_labels)
+    np.testing.assert_array_equal(scores, expected_scores)
+    detector.fit(pd.DataFrame({"count": [10, 20, 30]}))
+    assert detector.median_ == pytest.approx(math.log1p(20))
+
+
+def test_restored_state_and_valid_numeric_inputs_preserve_predictions():
+    train = pd.DataFrame({"f_n_logs": [0, 1, 3, 7]})
+    test = pd.DataFrame({"f_n_logs": ["0", "3", "7.5", "127"]})
+    fitted = ZScoreBaselineDetector().fit(train)
+    restored = ZScoreBaselineDetector()
+    # Model bundles restore these two parameters directly without a new fit.
+    restored.median_, restored.mad_ = fitted.median_, fitted.mad_
+    labels, scores = fitted.predict(test)
+    restored_labels, restored_scores = restored.predict(test)
+    np.testing.assert_array_equal(restored_labels, labels)
+    np.testing.assert_array_equal(restored_scores, scores)
+    expected_scores = np.maximum((np.log1p([0.0, 3.0, 7.5, 127.0]) - math.log(4)) / (1.4826 * math.log(2)), 0.0)
+    np.testing.assert_allclose(scores, expected_scores)
+    fitted.threshold = scores[-1]
+    assert fitted.predict(test)[0][-1] == 0
+
+
+def test_empty_windows_preserve_existing_behavior():
+    detector = ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+    empty = pd.DataFrame({"f_n_logs": pd.Series([], dtype="Int64")})
+    assert detector.fit(empty) is detector
+    assert (detector.median_, detector.mad_) == (0.0, 1.0)
+    labels, scores = detector.predict(empty)
+    assert labels.shape == scores.shape == (0,)
+    assert labels.dtype == np.dtype(int) and scores.dtype == np.dtype(float)
 
 
 @pytest.mark.parametrize(
