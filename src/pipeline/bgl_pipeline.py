@@ -90,6 +90,14 @@ class PipelineRunSummary:
         return asdict(self)
 
 
+class PipelineExecutionError(RuntimeError):
+    """Raised when pipeline fails after PostgreSQL commit or Loki push has started."""
+
+    def __init__(self, message: str, *, summary: PipelineRunSummary):
+        self.summary = summary
+        super().__init__(message)
+
+
 def _validate_loki_line_no(series: pd.Series) -> pd.Series:
     error = "line_no must contain integers in [0, 2**64)"
     if _is_disallowed_dtype(series) or (
@@ -226,6 +234,7 @@ def run_bgl_pipeline(
     *, log_path=None, csv_path=None, lines_df=None, bundle=None, bundle_dir="models/bgl", source=None,
     start_line=0, max_lines=None, quarantine_path=None, fill_empty=True, enable_template_rules=True,
     detection_config=None, push_to_loki=False, loki_client=None, loki_url=None, loki_batch_size=5000,
+    loki_skip_pushed: int = 0,
     write_pg=False, pg_conn=None, check_overlap=True, on_overlap="error", include_ground_truth=False,
     pg_chunk_size=1000, out_alerts_json=None,
 ) -> PipelineRunSummary:
@@ -244,8 +253,19 @@ def run_bgl_pipeline(
         raise ValueError("include_ground_truth must be a bool")
     if type(check_overlap) is not bool:
         raise ValueError("check_overlap must be a bool")
-    if push_to_loki and not check_overlap:
-        logging.getLogger(__name__).warning("Loki overlap check disabled. Replaying logs may create duplicates.")
+    loki_skip_pushed = _require_int(loki_skip_pushed, "loki_skip_pushed", min_value=0)
+    if loki_skip_pushed > 0:
+        if not push_to_loki:
+            raise ValueError("loki_skip_pushed requires push_to_loki=True")
+        if write_pg:
+            raise ValueError("loki_skip_pushed cannot be combined with write_pg=True")
+    if (write_pg or push_to_loki) and not check_overlap:
+        logging.getLogger(__name__).warning(
+            "PostgreSQL overlap and replay checks disabled (write_pg=%s, push_to_loki=%s). "
+            "Replaying overlapping or partial windows may overwrite counts or duplicate alerts/logs.",
+            write_pg,
+            push_to_loki,
+        )
     if bundle is None:
         bundle = BGLModelBundle.load(bundle_dir)
     source = _normalize_source(bundle.source if source is None else source)
@@ -266,6 +286,8 @@ def run_bgl_pipeline(
         parsed = _read_lines(csv_path, "csv", start_line, max_lines, None)
     else:
         parsed = _read_lines(log_path, "log", start_line, max_lines, quarantine_path)
+    if loki_skip_pushed > len(parsed):
+        raise ValueError(f"loki_skip_pushed ({loki_skip_pushed}) exceeds parsed line count ({len(parsed)})")
     summary.n_lines_parsed = summary.n_lines_read = len(parsed)
     if log_path is not None:
         if quarantine_path is not None:
@@ -300,6 +322,8 @@ def run_bgl_pipeline(
         numbers = _validate_loki_line_no(parsed["line_no"]) if "line_no" in parsed else range(len(parsed))
         payload.insert(0, "line_no", numbers)
         payload = payload.reset_index(drop=True).sort_values(["ts_epoch", "line_no"], kind="stable")
+        if loki_skip_pushed > 0:
+            payload = payload.iloc[loki_skip_pushed:]
         mark("prepare_loki")
 
     first_window, last_window = lo - lo % bundle.win_sec, hi - hi % bundle.win_sec
@@ -360,8 +384,10 @@ def run_bgl_pipeline(
     except Exception as exc:
         if not committed and not loki_started:
             raise
-        raise RuntimeError(
+        summary.elapsed_sec = perf_counter() - started
+        raise PipelineExecutionError(
             f"{exc} (pg_windows_upserted={summary.n_pg_windows_upserted}, "
             f"pg_alerts_inserted={summary.n_pg_alerts_inserted}, pg_alerts_skipped={summary.n_pg_alerts_skipped}, "
-            f"loki_pushed={summary.n_loki_pushed}, loki_flushed={summary.loki_flushed})"
+            f"loki_pushed={summary.n_loki_pushed}, loki_flushed={summary.loki_flushed})",
+            summary=summary,
         ) from exc

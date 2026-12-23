@@ -552,3 +552,158 @@ def test_pipeline_with_index_column_collision(indexed_loki_lines, bundle):
     assert push.args == ("http://loki/loki/api/v1/push",)
     assert flush.args == ("http://loki/flush",)
     _assert_indexed_loki_streams(push.kwargs["json"]["streams"])
+
+
+@pytest.mark.parametrize("write_pg", [True, False])
+def test_disabled_overlap_warns_for_pg_but_not_offline(write_pg, bundle, train_log, caplog):
+    pg = Postgres()
+    with patch("src.pipeline.bgl_pipeline.check_time_overlap") as check:
+        summary = pipeline.run_bgl_pipeline(
+            log_path=train_log, start_line=10, max_lines=1, bundle=bundle, pg_conn=pg if write_pg else None,
+            write_pg=write_pg, push_to_loki=False, check_overlap=False,
+        )
+    check.assert_not_called()
+    assert summary.overlap_checked is False
+    warnings = [r.message for r in caplog.records if r.levelname == "WARNING" and "overlap" in r.message]
+    if write_pg:
+        assert len(warnings) == 1 and "write_pg=True, push_to_loki=False" in warnings[0]
+        assert pg.events == ["windows", "alerts", "commit"]
+        assert summary.n_pg_windows_upserted == len(pg.windows) == 1
+    else:
+        assert not warnings
+
+
+@pytest.mark.parametrize("stage,pushed", [("push", 1), ("flush", 2)])
+def test_post_commit_loki_failure_exposes_summary(stage, pushed, bundle, train_log):
+    pg = Postgres()
+    loki = Loki(pg.events)
+    failure = OSError(stage)
+    with patch.object(loki, stage, side_effect=[1, failure] if stage == "push" else failure):
+        with pytest.raises(pipeline.PipelineExecutionError) as caught:
+            pipeline.run_bgl_pipeline(
+                log_path=train_log, start_line=10, max_lines=2, bundle=bundle, write_pg=True,
+                pg_conn=pg, push_to_loki=True, loki_client=loki, loki_batch_size=1,
+            )
+    error = caught.value
+    assert isinstance(error, RuntimeError)
+    assert error.__cause__ is failure
+    assert "commit" in pg.events and "rollback" not in pg.events
+    summary = error.summary
+    assert isinstance(summary, pipeline.PipelineRunSummary)
+    assert summary.n_pg_windows_upserted == len(pg.windows) == 2
+    assert summary.n_pg_alerts_inserted == len(pg.alerts) - 1
+    assert summary.n_pg_alerts_skipped == 1
+    assert summary.n_loki_pushed == pushed
+    assert summary.loki_flushed is False
+    assert summary.elapsed_sec > 0
+    assert str(error) == (
+        f"{stage} (pg_windows_upserted=2, pg_alerts_inserted={len(pg.alerts) - 1}, "
+        f"pg_alerts_skipped=1, loki_pushed={pushed}, loki_flushed=False)"
+    )
+
+
+def test_cli_help_explains_postgresql_only_overlap_guard(capsys):
+    from scripts.run_pipeline import main
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run", "--help"])
+    assert exit_info.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "overlap guard only checks PostgreSQL public.log_windows" in help_text
+    assert "cannot detect logs already present in Loki" in help_text
+
+
+def test_loki_skip_pushed_resumes_sorted_quarantined_batch(bundle, tmp_path):
+    log = tmp_path / "resume.log"
+    log.write_text(
+        line(0) + line(310, fatal=True) + "bad\n" + line(20) + line(10)
+        + "malformed\n" + line(20) + line(300) + line(1), encoding="utf-8",
+    )
+    batch = dict(log_path=log, start_line=1, max_lines=7, bundle=bundle, push_to_loki=True, loki_batch_size=2)
+    pg = Postgres()
+    loki = Loki(pg.events)
+    push = loki.push
+
+    def fail_second_push(rows):
+        if loki.batches:
+            raise OSError("second push rejected")
+        return push(rows)
+
+    with patch.object(loki, "push", side_effect=fail_second_push):
+        with pytest.raises(pipeline.PipelineExecutionError, match="second push rejected") as caught:
+            pipeline.run_bgl_pipeline(
+                **batch, write_pg=True, pg_conn=pg, loki_client=loki, quarantine_path=tmp_path / "first.bad",
+            )
+    first = caught.value.summary
+    assert pg.events == ["check", "windows", "alerts", "commit", "push"]
+    assert (first.n_lines_parsed, first.n_lines_quarantined, first.n_loki_pushed) == (5, 2, 2)
+    assert not first.loki_flushed
+
+    resumed = pipeline.run_bgl_pipeline(
+        **batch, write_pg=False, check_overlap=False, loki_client=loki, loki_skip_pushed=first.n_loki_pushed,
+        quarantine_path=tmp_path / "retry.bad",
+    )
+    assert (resumed.n_lines_read, resumed.n_lines_parsed, resumed.n_lines_quarantined) == (7, 5, 2)
+    assert (resumed.n_loki_pushed, resumed.n_loki_batches, resumed.loki_flushed) == (3, 2, True)
+    sent = pd.concat(loki.batches)
+    assert list(zip(sent.ts_epoch, sent.line_no)) == [
+        (BASE + 10, 4), (BASE + 20, 3), (BASE + 20, 6), (BASE + 300, 7), (BASE + 310, 1),
+    ]
+
+
+def test_loki_skip_pushed_retries_flush_only(bundle, train_log):
+    loki = Loki([])
+    summary = pipeline.run_bgl_pipeline(
+        log_path=train_log, max_lines=3, bundle=bundle, push_to_loki=True, check_overlap=False,
+        loki_client=loki, loki_skip_pushed=3,
+    )
+    assert loki.events == ["flush"]
+    assert summary.n_lines_parsed == 3
+    assert summary.n_loki_pushed == summary.n_loki_batches == 0
+    assert summary.loki_flushed is True
+
+
+@pytest.mark.parametrize("invalid", [-1, True, 1.0, "1"])
+def test_loki_skip_pushed_rejects_invalid_counts_before_load(invalid):
+    with patch.object(pipeline.BGLModelBundle, "load") as load:
+        with pytest.raises(ValueError, match="loki_skip_pushed"):
+            pipeline.run_bgl_pipeline(log_path="unused.log", push_to_loki=True, loki_skip_pushed=invalid)
+        load.assert_not_called()
+
+
+@pytest.mark.parametrize("options,reason", [
+    ({}, "requires push_to_loki=True"),
+    ({"push_to_loki": True, "write_pg": True}, "cannot be combined with write_pg=True"),
+])
+def test_loki_skip_pushed_requires_loki_only_before_load(options, reason):
+    with patch.object(pipeline.BGLModelBundle, "load") as load:
+        with pytest.raises(ValueError, match=f"loki_skip_pushed {reason}"):
+            pipeline.run_bgl_pipeline(log_path="unused.log", loki_skip_pushed=1, **options)
+        load.assert_not_called()
+
+
+@pytest.mark.parametrize("content,parsed", [("", 0), ("bad\n" + line(20), 1)])
+def test_loki_skip_pushed_exceeding_parsed_count_precedes_io(bundle, tmp_path, content, parsed):
+    log = tmp_path / "short.log"
+    log.write_text(content, encoding="utf-8")
+    loki = Loki([])
+    with patch("src.pipeline.bgl_pipeline._connect_pg") as connect:
+        with pytest.raises(ValueError) as caught:
+            pipeline.run_bgl_pipeline(
+                log_path=log, bundle=bundle, push_to_loki=True, loki_client=loki, loki_skip_pushed=parsed + 1,
+            )
+        connect.assert_not_called()
+    assert str(caught.value) == f"loki_skip_pushed ({parsed + 1}) exceeds parsed line count ({parsed})"
+    assert not loki.events
+
+
+def test_cli_help_explains_loki_skip_pushed(capsys):
+    from scripts.run_pipeline import main
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run", "--help"])
+    assert exit_info.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--loki-skip-pushed" in help_text
+    assert "Skip the first N parsed lines AFTER sorting by (ts_epoch, line_no)" in help_text
+    assert "Requires --push-loki and cannot be combined with --write-pg." in help_text

@@ -130,8 +130,18 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 
 - `AlertDeduplicator.deduplicate()` đặt lại trạng thái đầu mỗi lô. Trong PoC, một sự cố kéo dài qua hai file ingest độc lập sẽ tạo hai cảnh báo. Việc gộp xuyên lô dành cho giai đoạn sau PoC.
 - Dùng `quarantine_path` riêng cho từng lô hoặc job. `iter_parse_bgl` mở file bằng chế độ `"w"` nên dùng lại đường dẫn sẽ ghi đè các dòng lỗi của lần trước.
+- Kiểm tra chồng lấn chỉ truy vấn `public.log_windows` trong PostgreSQL. Nếu bảng này trống, pipeline không phát hiện được log đã có trong Loki.
 - Chỉ dùng `--on-overlap allow` để chạy lại toàn bộ lô với đúng file và dải cửa sổ cũ. Pipeline chặn replay nếu số đếm thay đổi, thiếu cửa sổ có log, cắt ngang sự cố đã gộp hoặc làm đổi `alert_id` của cùng sự cố. Khi chạy nối tiếp, đặt `--start-line` tại dòng đầu tiên của cửa sổ mới, theo biên 5 phút mặc định (mốc epoch chia hết cho `window_duration_sec`).
-- Khi bật cả hai đích, pipeline commit PostgreSQL trước khi gửi log sang Loki. Nếu bước sau gặp lỗi, đối chiếu `loki_pushed` và `loki_flushed` trước khi chạy lại. Bỏ `--push-loki` nếu Loki đã nhận đủ log.
+- Khi bật cả hai đích, pipeline commit PostgreSQL trước khi gửi log sang Loki. Nếu bước sau gặp lỗi, đối chiếu `loki_pushed` và `loki_flushed` trước khi chạy lại. Nếu `loki_flushed=True`, bỏ `--push-loki` khi chạy lại.
+- Nếu PostgreSQL đã commit và biết chính xác số dòng Loki đã nhận, dùng lệnh sau để gửi tiếp phần còn lại hoặc thử lại bước `flush()`. Giữ nguyên file đầu vào và các giá trị `--start-line`, `--max-lines` của lô bị lỗi nếu đã đặt. Bỏ `--write-pg`.
+
+  ```bash
+  python scripts/run_pipeline.py run --log <path> --push-loki --no-overlap-check --loki-skip-pushed <loki_pushed>
+  ```
+
+  - `--loki-skip-pushed N` bỏ qua `N` dòng hợp lệ đầu tiên **sau khi** sắp xếp theo `(ts_epoch, line_no)`. Số này khớp 1-1 với `loki_pushed` ngay cả khi có dòng bị cách ly hoặc `ts_epoch` không tăng theo thứ tự trong file. Nếu lần gửi tiếp cũng bị lỗi, cộng số dòng gửi thành công trong lần đó vào `N` cho lần kế tiếp.
+  - Nếu `loki_pushed == n_lines_parsed` và `loki_flushed=False` sau khi gửi hết lô, lệnh trên chỉ gọi `flush()` ở bước Loki, không gửi lại dòng nào.
+  - Nếu yêu cầu gửi bị hết thời gian chờ, không chắc Loki đã nhận bao nhiêu dòng hoặc Loki trả HTTP 400 `entry too far behind`, làm theo [Bẫy D trong hướng dẫn Loki](loki_logql.md) để xóa và tạo lại riêng volume `loki_data`, rồi nạp lại từ đầu theo thứ tự thời gian. Thao tác này xóa toàn bộ log trong volume đó.
 
 ---
 

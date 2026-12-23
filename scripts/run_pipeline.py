@@ -38,13 +38,24 @@ def main(argv=None) -> int:
     run.add_argument("--bundle-dir", default="models/bgl")
     run.add_argument("--source")
     run.add_argument("--start-line", type=int, default=0)
-    run.add_argument("--push-loki", dest="push_to_loki", action="store_true")
+    run.add_argument(
+        "--push-loki", dest="push_to_loki", action="store_true",
+        help="Push parsed log lines to Grafana Loki after PostgreSQL commit (if enabled). "
+             "Note: the overlap guard only checks PostgreSQL public.log_windows "
+             "and cannot detect logs already present in Loki.",
+    )
     run.add_argument("--loki-url")
     run.add_argument("--loki-batch-size", type=int, default=5000)
+    run.add_argument(
+        "--loki-skip-pushed", type=int, default=0,
+        help="Skip the first N parsed lines AFTER sorting by (ts_epoch, line_no) when resuming a partial Loki push. "
+             "Requires --push-loki and cannot be combined with --write-pg.",
+    )
     run.add_argument("--write-pg", action="store_true")
     run.add_argument(
         "--no-overlap-check", dest="check_overlap", action="store_false",
         help="Skip PostgreSQL overlap and replay checks, including for Loki-only pushes. "
+             "The overlap check inspects only PostgreSQL public.log_windows, not Loki. "
              "For consecutive runs, align --start-line to a window boundary (multiples of window_duration_sec, "
              "default 5 minutes).",
     )
