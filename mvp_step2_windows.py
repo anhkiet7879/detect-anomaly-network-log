@@ -1,19 +1,20 @@
-"""
-mvp_step2_windows.py — MVP Bước 2: gộp log thành cửa sổ 5 phút, tạo đặc trưng BỘ A
+r"""
+mvp_step2_windows.py — MVP Bước 2: gộp log thành cửa sổ 5 phút, tạo đặc trưng Bộ A
 (không dùng message), gắn nhãn cửa sổ và chia train / val / test theo thời gian.
 
-Đầu vào : data\\processed\\bgl_first20.csv
-Đầu ra  : data\\features\\bgl_mvp_windows.csv
-          reports\\mvp\\step2_summary.txt
+Đầu vào : data\processed\bgl_first20.csv
+Đầu ra  : data\features\bgl_mvp_windows.csv
+          reports\mvp\step2_summary.txt
 
 Cách chia:
   - Xác định mốc Test từ line_no >= SPLIT_LINE.
-  - Căn chỉnh mốc Test về đầu cửa sổ 5 phút.
+  - Căn chỉnh mốc Test về đầu cửa sổ.
   - Toàn bộ cửa sổ tại ranh giới được đưa vào Test.
+  - Tách một buffer gap tối thiểu 60 phút trước Test.
   - Phần Learn được chia theo thời gian:
         + 80% đầu -> train
         + 20% cuối -> val
-  - Không có cửa sổ 5 phút giao nhau giữa Learn và Test.
+  - Không có cửa sổ giao nhau giữa Learn, gap và Test.
 
 QUY ƯỚC TÊN CỘT:
   f_...    đặc trưng (feature) -> mô hình được sử dụng
@@ -32,7 +33,7 @@ LEVELS = ["INFO", "WARNING", "SEVERE", "ERROR", "FATAL", "FAILURE"]
 
 
 def build_windows(d, win_sec, components):
-    """Gộp log thành cửa sổ, kể cả cửa sổ không có log."""
+    """Gộp log thành cửa sổ, bao gồm cả cửa sổ không có log."""
     if d.empty:
         raise ValueError("Không thể tạo windows từ DataFrame rỗng.")
 
@@ -152,10 +153,22 @@ def main():
         help="Độ dài cửa sổ tính bằng phút.",
     )
 
+    ap.add_argument(
+        "--buffer-gap-min",
+        type=int,
+        default=60,
+        help="Khoảng cách đệm giữa Learn và Test, tính bằng phút.",
+    )
+
     args = ap.parse_args()
 
     if args.window_min <= 0:
         raise SystemExit("--window-min phải lớn hơn 0.")
+
+    if args.buffer_gap_min < 60:
+        raise SystemExit(
+            "--buffer-gap-min phải >= 60 theo yêu cầu K1."
+        )
 
     if not 0 < args.val_frac < 1:
         raise SystemExit("--val-frac phải nằm trong khoảng (0, 1).")
@@ -167,6 +180,7 @@ def main():
     os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
 
     win_sec = args.window_min * 60
+    buffer_gap_sec = args.buffer_gap_min * 60
 
     print(f"Đang đọc {args.input} ...")
 
@@ -213,10 +227,7 @@ def main():
     if not df["gt_is_alert"].isin([0, 1]).all():
         raise SystemExit("gt_is_alert chỉ được chứa giá trị 0 hoặc 1.")
 
-    # ---------------------------------------------------------
     # 1. Chia Learn / Test theo timestamp đã căn chỉnh cửa sổ.
-    # ---------------------------------------------------------
-
     split_rows = df.loc[
         df["line_no"] >= args.split_line,
         "ts_epoch",
@@ -224,23 +235,43 @@ def main():
 
     if split_rows.empty:
         raise SystemExit(
-            "Không tìm thấy dòng Test. "
-            "Kiểm tra lại --split-line."
+            "Không tìm thấy dòng Test. Kiểm tra lại --split-line."
         )
 
     split_line_ts = int(split_rows.min())
 
-    # Đưa mốc chia về đầu cửa sổ 5 phút.
-    # Toàn bộ cửa sổ tại ranh giới được đưa vào Test.
+    # Đưa mốc chia về đầu cửa sổ. Toàn bộ cửa sổ ranh giới vào Test.
     split_ts = (split_line_ts // win_sec) * win_sec
 
-    learn = df[df["ts_epoch"] < split_ts].copy()
-    test = df[df["ts_epoch"] >= split_ts].copy()
+    # K1: dành riêng buffer gap trước Test.
+    train_val_end_ts = split_ts - buffer_gap_sec
+
+    learn = df[
+        df["ts_epoch"] < train_val_end_ts
+    ].copy()
+
+    gap = df[
+        (df["ts_epoch"] >= train_val_end_ts)
+        & (df["ts_epoch"] < split_ts)
+    ].copy()
+
+    test = df[
+        df["ts_epoch"] >= split_ts
+    ].copy()
 
     if learn.empty or test.empty:
         raise SystemExit(
-            "Phần Learn hoặc Test rỗng. "
-            "Kiểm tra lại --split-line."
+            "Learn hoặc Test rỗng sau khi áp dụng buffer gap."
+        )
+
+    actual_gap = (
+        int(test["ts_epoch"].min())
+        - int(learn["ts_epoch"].max())
+    )
+
+    if actual_gap < buffer_gap_sec:
+        raise SystemExit(
+            f"Buffer gap không đạt yêu cầu: {actual_gap} giây."
         )
 
     # Feature schema chỉ được xác định từ Learn.
@@ -252,13 +283,11 @@ def main():
     print(f"  Timestamp tại mốc   : {split_line_ts}")
     print(f"  Timestamp chia thực : {split_ts}")
     print(f"  Learn                : {len(learn):,} dòng")
+    print(f"  Gap                  : {len(gap):,} dòng")
     print(f"  Test                 : {len(test):,} dòng")
     print(f"  Components từ Learn  : {len(components)}")
 
-    # ---------------------------------------------------------
     # 2. Tạo windows độc lập cho Learn và Test.
-    # ---------------------------------------------------------
-
     w_learn = build_windows(
         learn,
         win_sec,
@@ -271,9 +300,23 @@ def main():
         components,
     )
 
-    # Kiểm tra không có cửa sổ giao nhau.
+    # Kiểm tra không có cửa sổ giao nhau giữa Learn, gap và Test.
     learn_windows = set(w_learn["ts_epoch"])
     test_windows = set(w_test["ts_epoch"])
+
+    gap_windows = set()
+    if not gap.empty:
+        gap_windows = set(
+            gap["ts_epoch"].sub(
+                gap["ts_epoch"] % win_sec
+            )
+        )
+
+    if gap_windows & learn_windows:
+        raise SystemExit("Gap bị trùng cửa sổ với Learn.")
+
+    if gap_windows & test_windows:
+        raise SystemExit("Gap bị trùng cửa sổ với Test.")
 
     shared_windows = learn_windows & test_windows
 
@@ -283,10 +326,7 @@ def main():
             "giữa Learn và Test."
         )
 
-    # ---------------------------------------------------------
     # 3. Chia Learn thành Train / Validation theo thời gian.
-    # ---------------------------------------------------------
-
     t0 = w_learn["ts_epoch"].min()
     t1 = w_learn["ts_epoch"].max()
 
@@ -300,10 +340,7 @@ def main():
 
     w_test["split"] = "test"
 
-    # ---------------------------------------------------------
     # 4. Ghép dữ liệu và tạo nhãn cửa sổ.
-    # ---------------------------------------------------------
-
     w = pd.concat(
         [w_learn, w_test],
         ignore_index=True,
@@ -342,14 +379,14 @@ def main():
         index=False,
     )
 
-    # ---------------------------------------------------------
     # 5. Thống kê Train / Validation / Test.
-    # ---------------------------------------------------------
-
     out = []
     p = out.append
 
     p("===== MVP BƯỚC 2: CỬA SỔ 5 PHÚT + ĐẶC TRƯNG BỘ A =====")
+    p(f"Buffer gap yêu cầu: {args.buffer_gap_min} phút")
+    p(f"Buffer gap yêu cầu (giây): {buffer_gap_sec}")
+    p(f"Số dòng bị loại trong gap: {len(gap):,}")
     p(f"Đầu vào: {args.input} ({len(df):,} dòng)")
     p(f"Mốc line_no yêu cầu: {args.split_line:,}")
     p(f"Timestamp chia thực: {split_ts}")
@@ -406,15 +443,20 @@ def main():
         & (w["y"] == 1)
     ]
 
-    only_new = new_win["gt_alert_types"].apply(
-        lambda value: set(value.split("|")).isdisjoint(seen)
-    )
+    if new_win.empty:
+        only_new_count = 0
+    else:
+        only_new = new_win["gt_alert_types"].apply(
+            lambda value: bool(
+                set(filter(None, value.split("|"))) - seen
+            )
+        )
+        only_new_count = int(only_new.sum())
 
     p(
-        "Cửa sổ test chỉ chứa loại chưa gặp: "
-        f"{only_new.sum()} / {len(new_win)} cửa sổ alert"
+        "Cửa sổ test có ít nhất một loại alert chưa gặp: "
+        f"{only_new_count} / {len(new_win)} cửa sổ alert"
     )
-
     p("")
     p(f"Đã ghi: {args.output}")
 
