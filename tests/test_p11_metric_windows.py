@@ -225,6 +225,18 @@ with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
                         conn.execute(assertion)
                 conn.execute(assertion)
 
+    def test_storage_exact_replay_with_dict_row(self):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        source = "p11-" + uuid4().hex[:12]
+        windows = aggregate_metric_windows([sample(source=source), sample(100, None, source=source)])
+        with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True, row_factory=dict_row) as conn:
+            with conn.transaction(force_rollback=True):
+                self.assertEqual(persist_metric_windows(conn, windows), (1, 0))
+                self.assertEqual(persist_metric_windows(conn, windows), (0, 1))
+                self.assertIs(conn.row_factory, dict_row)
+
     def test_storage_replay_sql_and_read_only_role(self):
         import psycopg
 

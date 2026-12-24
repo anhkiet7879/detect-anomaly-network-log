@@ -76,6 +76,12 @@ hoặc role `p7_grafana`, thực hiện migration `database/init.sql` và hook
 `database/p7-grafana-role.sh` có kiểm soát theo [hướng dẫn P7](docs/p7-week5.md)
 trên đúng DB, sau đó kiểm tra quyền và datasource. Không xóa volume để chạy
 lại init hook và không seed lại dữ liệu demo.
+
+- Với volume PostgreSQL có trước P11, chạy thủ công `database/p11-metric-windows.sql`
+  bằng DB owner sau khi kiểm tra role `p7_grafana`. `grafana-preflight` sẽ chặn
+  Grafana khởi động nếu thiếu migration. Xem các bước chạy migration và preflight
+  trong [hướng dẫn P11](docs/p11-metric-windows.md).
+
 Các overlay `docker-compose.p6.yml`, `docker-compose.p7.yml` chỉ dành cho
 kiểm thử cô lập; không dùng chúng cho triển khai chung.
 Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `docker compose up -d`.

@@ -146,21 +146,23 @@ _SELECT = f"""
 def persist_metric_windows(conn, windows: Iterable[MetricWindow]) -> tuple[int, int]:
     """Return (inserted, exact_replays); rollback the batch on a changed window.
 
-    Uses a psycopg 3 connection with default tuple rows and READ COMMITTED.
+    Uses a psycopg 3 connection at READ COMMITTED and a local tuple-row cursor.
     Caller owns the connection and any surrounding transaction. A different
     payload at the same key must be reconciled externally from complete raw data;
     this interface never overwrites or adds counts to an existing window.
     """
+    from psycopg.rows import tuple_row
+
     inserted = replayed = 0
     # Consistent lock order for concurrent batches.
     ordered = sorted(windows, key=lambda w: (w.source, w.series_key, w.window_start_epoch, w.metric_name))
-    with conn.transaction():
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
         for window in ordered:
             row = astuple(window)
-            if conn.execute(_INSERT, row).fetchone() is not None:
+            if cur.execute(_INSERT, row).fetchone() is not None:
                 inserted += 1
                 continue
-            existing = conn.execute(_SELECT, row[:4]).fetchone()
+            existing = cur.execute(_SELECT, row[:4]).fetchone()
             if existing != row:
                 raise MetricWindowConflict(f"Persisted window differs: {row[:4]}; use complete-window reconciliation")
             replayed += 1
