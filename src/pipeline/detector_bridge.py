@@ -30,6 +30,7 @@ from src.evaluation.runner import (
 )
 from src.pipeline.model_bundle import (
     _MAX_EXACT_COUNT_DEC,
+    _RULE_DEFAULTS,
     DEFAULT_DETECTION_CONFIG,
     MAX_EXACT_COUNT,
     BGLModelBundle,
@@ -40,6 +41,7 @@ from src.pipeline.model_bundle import (
     _require_int,
     _rule_threshold,
     _validate_feature_col_name,
+    _validate_rule_thresholds,
     resolve_config_path,
     validate_epoch_series,
 )
@@ -239,31 +241,47 @@ def _resolve_detection_config(
             raise ValueError(f"{resolved_det_cfg}: expected a detection config mapping")
         det_cfg = {} if raw is None else raw
 
-    if frozen:
-        rule = bundle_rule
-    else:
-        rule = det_cfg.get("rule")
-        if not isinstance(rule, dict):
-            raise ValueError(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
+    config_error = ConfigDriftError if strict_config else ValueError
+    rule = bundle_rule
+    if strict_config or not frozen:
+        yaml_rule = det_cfg.get("rule")
+        if not isinstance(yaml_rule, dict):
+            raise config_error(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
         for key in ("new_template_min_lines", "rare_template_burst_min"):
-            if key not in rule:
-                raise ValueError(f"{resolved_det_cfg}: missing rule.{key}")
-        if (detection_config_path is not None and bundle_rare_max is not None
-                and rule.get("rare_template_train_max", bundle_rare_max) != bundle_rare_max):
-            logger.warning(
-                "Override rule.rare_template_train_max=%s differs from bundle.rare_max=%s used for features.",
-                rule["rare_template_train_max"], bundle_rare_max,
-            )
+            if key not in yaml_rule:
+                raise config_error(f"{resolved_det_cfg}: missing rule.{key}")
+        if strict_config:
+            try:
+                resolved_yaml_rule = _validate_rule_thresholds({**_RULE_DEFAULTS, **yaml_rule})
+            except ValueError as exc:
+                raise ConfigDriftError(f"{resolved_det_cfg}: {exc}") from exc
+            if resolved_yaml_rule != dict(bundle_rule):
+                raise ConfigDriftError(f"{resolved_det_cfg}: rule thresholds differ from bundle metadata")
+        else:
+            rule = yaml_rule
 
-    if frozen and bundle_dedup is not None:
-        dedup_window_minutes = bundle_dedup
-    else:
+    if (not frozen and detection_config_path is not None and bundle_rare_max is not None
+            and rule.get("rare_template_train_max", bundle_rare_max) != bundle_rare_max):
+        logger.warning(
+            "Override rule.rare_template_train_max=%s differs from bundle.rare_max=%s used for features.",
+            rule["rare_template_train_max"], bundle_rare_max,
+        )
+
+    dedup_window_minutes = bundle_dedup
+    if strict_config or not frozen or bundle_dedup is None:
         alert_engine = det_cfg.get("alert_engine")
         if alert_engine is not None and not isinstance(alert_engine, dict):
-            raise ValueError(f"{resolved_det_cfg}: expected an alert_engine mapping")
-        dedup_window_minutes = _require_int(
-            (alert_engine or {}).get("dedup_window_minutes", 15), "alert_engine.dedup_window_minutes", min_value=0,
-        )
+            raise config_error(f"{resolved_det_cfg}: expected an alert_engine mapping")
+        try:
+            dedup_window_minutes = _require_int(
+                (alert_engine or {}).get("dedup_window_minutes", 15), "alert_engine.dedup_window_minutes", min_value=0,
+            )
+        except ValueError as exc:
+            if strict_config:
+                raise ConfigDriftError(f"{resolved_det_cfg}: {exc}") from exc
+            raise
+        if strict_config and dedup_window_minutes != bundle_dedup:
+            raise ConfigDriftError(f"{resolved_det_cfg}: alert_engine.dedup_window_minutes differs from bundle metadata")
 
     versions = det_cfg.get("versions")
     if versions is not None and not isinstance(versions, dict):

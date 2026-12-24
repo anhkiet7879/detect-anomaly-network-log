@@ -749,7 +749,8 @@ def test_cli_strict_config_fit_run_and_drift(train_log, tmp_path, capsys):
     from scripts.run_pipeline import main
 
     config = tmp_path / "detection.yaml"
-    config.write_bytes(b"alert_engine: {dedup_window_minutes: 20}\n")
+    rule = b"rule: {fatal_min_count: 1, new_template_min_lines: 1, rare_template_burst_min: 10}\n"
+    config.write_bytes(rule + b"alert_engine: {dedup_window_minutes: 20}\n")
     directory = tmp_path / "models"
     options = ["--bundle-dir", str(directory), "--detection-config", str(config)]
     assert main(["fit-bundle", "--log", str(train_log), *options]) == 0
@@ -758,7 +759,7 @@ def test_cli_strict_config_fit_run_and_drift(train_log, tmp_path, capsys):
     args = ["run", "--log", str(train_log), "--strict-config", *options]
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["counts_by_detector"]["Rule_FATAL"] == 1
-    config.write_bytes(b"alert_engine: {dedup_window_minutes: 0}\n")
+    config.write_bytes(rule + b"alert_engine: {dedup_window_minutes: 0}\n")
     quarantine, out = tmp_path / "bad.txt", tmp_path / "alerts.json"
     assert main([*args, "--quarantine", str(quarantine), "--out-alerts-json", str(out)]) == 1
     assert "SHA-256" in capsys.readouterr().err
@@ -782,3 +783,40 @@ def test_run_reads_detection_config_once(strict, bundle, train_log, tmp_path):
     assert result.counts_by_detector["Rule_FATAL"] == 1
     assert list(result.timings_sec)[:3] == ["load_bundle", "preflight_config", "parse"]
     assert len([c for c in spy.call_args_list if str(c.args[0]).endswith("detection.yaml")]) == 1
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("content", ["", line(0, fatal=True), "bad line\n" + line(0, fatal=True)],
+                         ids=["empty", "valid", "malformed-and-valid"])
+def test_strict_missing_fitted_rule_preserves_outputs(content, explicit, train_log, tmp_path, monkeypatch):
+    import hashlib
+
+    config = tmp_path / "detection.yaml"
+    config.write_bytes(b"alert_engine: {dedup_window_minutes: 7}\n")
+    directory = tmp_path / "models"
+    pipeline.fit_bgl_bundle(train_log, directory, detection_config=config)
+    bundle = pipeline.BGLModelBundle.load(directory)
+    assert bundle.detection_config_sha256 == hashlib.sha256(config.read_bytes()).hexdigest()
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(config))
+    log, quarantine, out = (tmp_path / name for name in ("run.log", "bad.txt", "alerts.json"))
+    log.write_text(content, encoding="utf-8")
+    quarantine.write_text("sentinel-quarantine", encoding="utf-8")
+    out.write_text('{"sentinel": true}', encoding="utf-8")
+    pg = Postgres()
+    loki = Loki(pg.events)
+    with pytest.raises(pipeline.ConfigDriftError, match="rule"):
+        pipeline.run_bgl_pipeline(
+            log_path=log, bundle=bundle, detection_config=config if explicit else None, strict_config=True,
+            quarantine_path=quarantine, pg_conn=pg, write_pg=True, push_to_loki=True, loki_client=loki,
+            out_alerts_json=out,
+        )
+    assert quarantine.read_text(encoding="utf-8") == "sentinel-quarantine"
+    assert out.read_text(encoding="utf-8") == '{"sentinel": true}'
+    assert pg.events == []
+    assert loki.batches == []
+
+    summary = pipeline.run_bgl_pipeline(log_path=log, bundle=bundle, detection_config=None, strict_config=False)
+    assert summary.n_lines_parsed == (1 if content else 0)
+    assert summary.n_lines_quarantined == (1 if content.startswith("bad line") else 0)
+    if content:
+        assert summary.counts_by_detector["Rule_FATAL"] == 1

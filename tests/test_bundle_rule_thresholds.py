@@ -137,7 +137,7 @@ def test_constructor_rejects_numpy_duration(fitted):
                                              ({"dedup_window_minutes": 0}, 0)])
 def test_dedup_window_round_trip(engine, expected, tmp_path, lines):
     path = tmp_path / "detection.yaml"
-    path.write_text(yaml.safe_dump({"alert_engine": engine}), encoding="utf-8")
+    path.write_text(yaml.safe_dump({"alert_engine": engine, "rule": RULE}), encoding="utf-8")
     bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
     directory = tmp_path / "bundle"
     manifest = Path(bundle.save(directory)["bundle_manifest"])
@@ -280,3 +280,82 @@ def test_override_versions_prefer_bundle_and_fill_missing_keys(fitted, tmp_path)
     path.write_text(yaml.safe_dump({"rule": RULE, "versions": versions}), encoding="utf-8")
     bridge = DetectorAlertPipeline(bundle, detection_config_path=path)
     assert bridge.factory.detector_versions == {**versions, **bundle.versions}
+
+
+@pytest.mark.parametrize("config,reason", [
+    ({"alert_engine": {"dedup_window_minutes": 7}}, "thiếu mục cấu hình 'rule'"),
+    ({"rule": {"rare_template_burst_min": 4}}, r"missing rule\.new_template_min_lines"),
+    ({"rule": {"new_template_min_lines": 3}}, r"missing rule\.rare_template_burst_min"),
+])
+def test_strict_rejects_incomplete_fitted_rule(config, reason, tmp_path, lines, monkeypatch):
+    from src.pipeline import ConfigDriftError
+
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(yaml.safe_dump(config).encode())
+    bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    assert bundle.detection_config_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    frozen = dict(bundle.rule_thresholds)
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    with pytest.raises(ConfigDriftError, match=reason) as caught:
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+    assert isinstance(caught.value, ValueError)
+    with pytest.raises(ConfigDriftError, match=reason):
+        DetectorAlertPipeline(bundle, strict_config=True)
+
+    bridge = DetectorAlertPipeline(bundle, strict_config=False)
+    assert thresholds(bridge) == (frozen["fatal_min_count"], frozen["new_template_min_lines"],
+                                  frozen["rare_template_burst_min"])
+    assert bundle.rule_thresholds == frozen
+
+
+@pytest.mark.parametrize("key,value,reason", [
+    ("rule_thresholds", dict(RULE, fatal_min_count=3), "rule thresholds"),
+    ("dedup_window_minutes", 0, "dedup_window_minutes"),
+])
+def test_strict_rejects_tampered_manifest_with_matching_hash(key, value, reason, saved, fitted, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    directory, manifest, data = saved
+    data[key] = value
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(fitted[1])
+    assert bundle.detection_config_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(ConfigDriftError, match=reason):
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+
+
+@pytest.mark.parametrize("section,value,reason", [
+    ("rule", [], "rule"),
+    ("rule", dict(RULE, fatal_min_count=True), "fatal_min_count"),
+    ("rule", dict(RULE, rare_template_train_max=0), "rare_template_train_max"),
+    ("alert_engine", [], "alert_engine"),
+    ("alert_engine", {"dedup_window_minutes": False}, "dedup_window_minutes"),
+])
+def test_strict_rejects_invalid_values_with_matching_hash(section, value, reason, saved, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    directory, manifest, data = saved
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(yaml.safe_dump({"rule": RULE, section: value}).encode())
+    data["detection_config_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    with pytest.raises(ConfigDriftError, match=reason):
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+
+
+def test_strict_parses_once_and_applies_optional_defaults(tmp_path, lines):
+    from unittest.mock import patch
+
+    path = tmp_path / "detection.yaml"
+    raw = b"rule: {new_template_min_lines: 3, rare_template_burst_min: 4}\nalert_engine: null\n"
+    path.write_bytes(raw)
+    bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    with patch("src.pipeline.detector_bridge.yaml", wraps=yaml) as parser:
+        bridge = DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+    parser.load.assert_called_once()
+    assert parser.load.call_args.args == (raw,)
+    assert thresholds(bridge) == (1, 3, 4)
+    assert bridge.deduplicator.window_mins == 15
