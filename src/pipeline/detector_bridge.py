@@ -182,6 +182,107 @@ class DetectionBatchResult:
     flagged_window_epochs: frozenset[int]
 
 
+class ConfigDriftError(ValueError):
+    """Strict inference cannot verify the configuration frozen at fit time."""
+
+
+@dataclass(frozen=True)
+class _ResolvedDetectionConfig:
+    fatal_min_count: int
+    new_template_min_lines: int
+    rare_template_burst_min: int
+    dedup_window_minutes: int
+    versions: Dict[str, str]
+
+
+def _resolve_detection_config(
+    bundle: BGLModelBundle,
+    *,
+    detection_config_path: Optional[str | os.PathLike[str]] = None,
+    strict_config: bool = False,
+) -> _ResolvedDetectionConfig:
+    """Resolve one configuration snapshot before parsing input or constructing detectors."""
+    if type(strict_config) is not bool:
+        raise ValueError("strict_config must be a bool")
+    resolved_det_cfg = resolve_config_path(detection_config_path, DEFAULT_DETECTION_CONFIG)
+    config_bytes, fingerprint = _read_detection_config(resolved_det_cfg)
+    bundle_rule = getattr(bundle, "rule_thresholds", None)
+    bundle_dedup = getattr(bundle, "dedup_window_minutes", None)
+    bundle_sha256 = getattr(bundle, "detection_config_sha256", None)
+    bundle_versions = getattr(bundle, "versions", None) or {}
+    bundle_rare_max = getattr(bundle, "rare_max", None)
+    logger = logging.getLogger(__name__)
+
+    if strict_config:
+        missing_meta = [key for key, value in (
+            ("rule_thresholds", bundle_rule),
+            ("dedup_window_minutes", bundle_dedup),
+            ("detection_config_sha256", bundle_sha256),
+        ) if value is None]
+        if missing_meta:
+            raise ConfigDriftError(f"Bundle missing freeze metadata: {', '.join(missing_meta)}")
+        if fingerprint != bundle_sha256:
+            raise ConfigDriftError(f"{resolved_det_cfg}: detection.yaml SHA-256 differs from fit")
+        frozen = True
+    else:
+        frozen = detection_config_path is None and bundle_rule is not None
+        if bundle_sha256 is not None and fingerprint != bundle_sha256:
+            logger.warning(
+                "detection.yaml SHA-256 differs from fit (%s). Using %s.",
+                resolved_det_cfg, "frozen bundle rule_thresholds" if frozen else "external YAML rules",
+            )
+
+    det_cfg = {}
+    if strict_config or not frozen or bundle_dedup is None or not bundle_versions:
+        raw = yaml.load(config_bytes, Loader=_DetectionConfigLoader)
+        if raw is not None and not isinstance(raw, dict):
+            raise ValueError(f"{resolved_det_cfg}: expected a detection config mapping")
+        det_cfg = {} if raw is None else raw
+
+    if frozen:
+        rule = bundle_rule
+    else:
+        rule = det_cfg.get("rule")
+        if not isinstance(rule, dict):
+            raise ValueError(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
+        for key in ("new_template_min_lines", "rare_template_burst_min"):
+            if key not in rule:
+                raise ValueError(f"{resolved_det_cfg}: missing rule.{key}")
+        if (detection_config_path is not None and bundle_rare_max is not None
+                and rule.get("rare_template_train_max", bundle_rare_max) != bundle_rare_max):
+            logger.warning(
+                "Override rule.rare_template_train_max=%s differs from bundle.rare_max=%s used for features.",
+                rule["rare_template_train_max"], bundle_rare_max,
+            )
+
+    if frozen and bundle_dedup is not None:
+        dedup_window_minutes = bundle_dedup
+    else:
+        alert_engine = det_cfg.get("alert_engine")
+        if alert_engine is not None and not isinstance(alert_engine, dict):
+            raise ValueError(f"{resolved_det_cfg}: expected an alert_engine mapping")
+        dedup_window_minutes = _require_int(
+            (alert_engine or {}).get("dedup_window_minutes", 15), "alert_engine.dedup_window_minutes", min_value=0,
+        )
+
+    versions = det_cfg.get("versions")
+    if versions is not None and not isinstance(versions, dict):
+        raise ValueError(f"{resolved_det_cfg}: expected a versions mapping")
+    if frozen and bundle_versions:
+        resolved_versions = dict(bundle_versions)
+    else:
+        yaml_versions = {str(k): str(v) for k, v in (versions or {}).items()}
+        resolved_versions = {**yaml_versions, **bundle_versions}
+
+    return _ResolvedDetectionConfig(
+        fatal_min_count=_rule_threshold(rule.get("fatal_min_count", 1), "rule.fatal_min_count"),
+        new_template_min_lines=_rule_threshold(rule["new_template_min_lines"], "rule.new_template_min_lines"),
+        rare_template_burst_min=_rule_threshold(rule["rare_template_burst_min"], "rule.rare_template_burst_min"),
+        dedup_window_minutes=dedup_window_minutes,
+        versions=resolved_versions,
+    )
+
+
 class DetectorAlertPipeline:
     """Chạy cả 5 detector trên windows_df, chuẩn hóa AlertRecord 16 trường và dedup K7."""
 
@@ -193,52 +294,39 @@ class DetectorAlertPipeline:
         deduplicator: Optional[AlertDeduplicator] = None,
         enable_template_rules: bool = True,
         detection_config_path: Optional[str | os.PathLike[str]] = None,
+        strict_config: bool = False,
+        _resolved_config: Optional[_ResolvedDetectionConfig] = None,
         if_top_k: int = 3,
     ) -> None:
+        if type(strict_config) is not bool:
+            raise ValueError("strict_config must be a bool")
         if_top_k_i = _require_int(if_top_k, "if_top_k", min_value=1)
         _resolve_zscore_alert_type(bundle.zscore_detector.feature_col)
 
-        resolved_det_cfg = resolve_config_path(detection_config_path, DEFAULT_DETECTION_CONFIG)
-        config_bytes, fingerprint = _read_detection_config(resolved_det_cfg)
-        frozen = detection_config_path is None and bundle.rule_thresholds is not None
-        logger = logging.getLogger(__name__)
-        if bundle.detection_config_sha256 is not None and fingerprint != bundle.detection_config_sha256:
-            logger.warning(
-                "detection.yaml SHA-256 differs from fit (%s). Using %s.",
-                resolved_det_cfg, "frozen bundle rule_thresholds" if frozen else "external YAML rules",
+        cfg = _resolved_config
+        if cfg is None:
+            cfg = _resolve_detection_config(
+                bundle, detection_config_path=detection_config_path, strict_config=strict_config,
             )
-        if frozen:
-            rule = bundle.rule_thresholds
-        else:
-            det_cfg = yaml.load(config_bytes, Loader=_DetectionConfigLoader)
-            if not isinstance(det_cfg, dict) or not isinstance(det_cfg.get("rule"), dict):
-                raise ValueError(f"{resolved_det_cfg}: thiếu mục cấu hình 'rule'")
-            rule = det_cfg["rule"]
-            for key in ("new_template_min_lines", "rare_template_burst_min"):
-                if key not in rule:
-                    raise ValueError(f"{resolved_det_cfg}: missing rule.{key}")
-            if detection_config_path is not None and rule.get("rare_template_train_max", bundle.rare_max) != bundle.rare_max:
-                logger.warning(
-                    "Override rule.rare_template_train_max=%s differs from bundle.rare_max=%s used for features.",
-                    rule["rare_template_train_max"], bundle.rare_max,
-                )
 
         self.bundle = bundle
         self.enable_template_rules = bool(enable_template_rules)
         self.if_top_k = if_top_k_i
-        self.fatal_min_count = _rule_threshold(rule.get("fatal_min_count", 1), "rule.fatal_min_count")
+        self.fatal_min_count = cfg.fatal_min_count
+        self._versions = cfg.versions
         self._dedup_lock = threading.Lock()
         self.rule_fatal = RuleFatalDetector(fatal_col="f_sev_FATAL")
-        self.rule_new_tpl = RuleNewTemplateDetector(threshold=rule["new_template_min_lines"])
-        self.rule_rare_tpl = RuleRareTemplateDetector(threshold=rule["rare_template_burst_min"])
-        self.factory = factory or AlertFactory(
+        self.rule_new_tpl = RuleNewTemplateDetector(threshold=cfg.new_template_min_lines)
+        self.rule_rare_tpl = RuleRareTemplateDetector(threshold=cfg.rare_template_burst_min)
+        self.factory = factory if factory is not None else AlertFactory(
             window_duration_sec=bundle.win_sec,
-            detection_config_path=resolved_det_cfg,
-            detector_versions=bundle.versions,
+            detection_config_path="",
+            detector_versions=cfg.versions,
         )
-        self.deduplicator = deduplicator or AlertDeduplicator.from_yaml(
-            resolved_det_cfg,
+        self.deduplicator = deduplicator if deduplicator is not None else AlertDeduplicator(
+            window_mins=cfg.dedup_window_minutes,
             window_duration_sec=bundle.win_sec,
+            detection_config_path=None,
         )
 
     def _alerts_for_predictions(
@@ -370,7 +458,7 @@ class DetectorAlertPipeline:
         for feat in if_model.features:
             _validate_feature_col_name(feat, context="DetectorAlertPipeline.detect (if_model.features)")
 
-        versions = self.bundle.versions
+        versions = self._versions
         rule_ver = versions.get("rule_version") or "rule_v1.0"
         drain3_ver = versions.get("drain3_version") or rule_ver
         zscore_ver = versions.get("zscore_version") or "zscore_v1.0"

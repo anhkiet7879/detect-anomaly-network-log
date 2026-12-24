@@ -128,6 +128,9 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 
 ### Vận hành pipeline BGL theo lô
 
+- `fit-bundle` lưu `rule_thresholds`, `dedup_window_minutes`, `window_sec`, `versions` và `detection_config_sha256` trong `bundle_manifest.json`. Cả `fit-bundle` và `run` đều nhận `--detection-config` để chọn tệp YAML.
+- Ngay sau khi nạp bundle, `run` đọc `detection.yaml` một lần và kiểm tra cấu hình trước khi đọc log, ghi tệp cách ly, kết nối PostgreSQL, gửi sang Loki hoặc xuất JSON. Các bước phát hiện và gộp cảnh báo dùng lại cấu hình đã kiểm tra.
+- Với Freeze BGL / Official Test, dùng `run --strict-config` để từ chối bundle cũ thiếu thông tin đóng băng hoặc tệp có SHA-256 khác lúc huấn luyện, kể cả khi chỉ định `--detection-config`. SHA-256 tính trên byte gốc nên đổi CRLF sang LF cũng làm đổi mã băm. Phạm vi băm không gồm `config/severity_rules.yaml`.
 - `AlertDeduplicator.deduplicate()` đặt lại trạng thái đầu mỗi lô. Trong PoC, một sự cố kéo dài qua hai file ingest độc lập sẽ tạo hai cảnh báo. Việc gộp xuyên lô dành cho giai đoạn sau PoC.
 - Dùng `quarantine_path` riêng cho từng lô hoặc job. `iter_parse_bgl` mở file bằng chế độ `"w"` nên dùng lại đường dẫn sẽ ghi đè các dòng lỗi của lần trước.
 - Kiểm tra chồng lấn chỉ truy vấn `public.log_windows` trong PostgreSQL. Nếu bảng này trống, pipeline không phát hiện được log đã có trong Loki.

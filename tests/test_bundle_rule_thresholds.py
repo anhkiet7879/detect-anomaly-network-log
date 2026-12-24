@@ -131,3 +131,152 @@ def test_constructor_rejects_numpy_duration(fitted):
             components=bundle.components, train_counts=bundle.train_counts, win_sec=bundle.win_sec,
             rare_max=bundle.rare_max, rule_thresholds=dict(RULE, fatal_min_count=np.timedelta64(1, "s")),
         )
+
+
+@pytest.mark.parametrize("engine,expected", [({}, 15), ({"dedup_window_minutes": 20}, 20),
+                                             ({"dedup_window_minutes": 0}, 0)])
+def test_dedup_window_round_trip(engine, expected, tmp_path, lines):
+    path = tmp_path / "detection.yaml"
+    path.write_text(yaml.safe_dump({"alert_engine": engine}), encoding="utf-8")
+    bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    directory = tmp_path / "bundle"
+    manifest = Path(bundle.save(directory)["bundle_manifest"])
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["dedup_window_minutes"] == bundle.dedup_window_minutes == expected
+    loaded = BGLModelBundle.load(directory)
+    assert loaded.dedup_window_minutes == expected
+    bridge = DetectorAlertPipeline(loaded, detection_config_path=path, strict_config=True)
+    assert bridge.deduplicator.window_mins == expected
+
+
+@pytest.mark.parametrize("value", [True, -1, 1.5, "15"])
+def test_invalid_dedup_window_at_fit(value, tmp_path, lines):
+    path = tmp_path / "detection.yaml"
+    path.write_text(yaml.safe_dump({"alert_engine": {"dedup_window_minutes": value}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="alert_engine.dedup_window_minutes"):
+        BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+
+
+@pytest.mark.parametrize("value", [None, False, 1.5, -1, "15"])
+def test_invalid_dedup_window_in_manifest(value, saved):
+    directory, manifest, data = saved
+    data["dedup_window_minutes"] = value
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="dedup_window_minutes"):
+        BGLModelBundle.load(directory)
+
+
+def test_default_dedup_drift_preserves_fatal_incident(tmp_path, lines, monkeypatch, caplog):
+    path = tmp_path / "detection.yaml"
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    config = {"rule": dict(RULE, fatal_min_count=1), "alert_engine": {"dedup_window_minutes": 15}}
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    bundle = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    config["alert_engine"]["dedup_window_minutes"] = 0
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    windows = bundle.extract_windows(lines.iloc[:2].assign(severity_raw="FATAL"))
+    frozen = DetectorAlertPipeline(bundle)
+    assert frozen.deduplicator.window_mins == 15
+    assert any(r.levelname == "WARNING" and "SHA-256" in r.message and "rule_thresholds" in r.message
+               for r in caplog.records)
+    result = frozen.detect(windows)
+    assert result.counts_by_detector["Rule_FATAL"] == 2
+    assert len([a for a in result.deduped_alerts if a.detector == "Rule_FATAL"]) == 1
+    override = DetectorAlertPipeline(bundle, detection_config_path=path)
+    assert override.deduplicator.window_mins == 0
+    assert len([a for a in override.detect(windows).deduped_alerts if a.detector == "Rule_FATAL"]) == 2
+
+
+def test_intermediate_bundle_validates_yaml_dedup(saved, tmp_path, monkeypatch):
+    directory, manifest, data = saved
+    del data["dedup_window_minutes"]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    assert bundle.dedup_window_minutes is None
+    path = tmp_path / "detection.yaml"
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    path.write_text("alert_engine: {dedup_window_minutes: 7}", encoding="utf-8")
+    bridge = DetectorAlertPipeline(bundle)
+    assert thresholds(bridge) == (2, 3, 4)
+    assert bridge.deduplicator.window_mins == 7
+    path.write_text("alert_engine: {dedup_window_minutes: false}", encoding="utf-8")
+    with pytest.raises(ValueError, match="dedup_window_minutes"):
+        DetectorAlertPipeline(bundle)
+    resaved = Path(bundle.save(directory)["bundle_manifest"])
+    assert "dedup_window_minutes" not in json.loads(resaved.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("change", ["rule", "dedup", "crlf"])
+def test_strict_rejects_config_drift(explicit, change, fitted, monkeypatch, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    bundle, raw = fitted
+    path = tmp_path / "detection.yaml"
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    if change == "rule":
+        raw = yaml.safe_dump({"rule": CHANGED}).encode()
+    elif change == "dedup":
+        raw += b"alert_engine: {dedup_window_minutes: 0}\n"
+    else:
+        raw = raw.replace(b"\n", b"\r\n")
+    path.write_bytes(raw)
+    with pytest.raises(ConfigDriftError, match="SHA-256") as caught:
+        DetectorAlertPipeline(bundle, detection_config_path=path if explicit else None, strict_config=True)
+    assert isinstance(caught.value, ValueError)
+
+
+@pytest.mark.parametrize("key", ["rule_thresholds", "dedup_window_minutes", "detection_config_sha256"])
+def test_strict_rejects_missing_freeze_metadata(key, saved, fitted, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    directory, manifest, data = saved
+    del data[key]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    assert getattr(bundle, key) is None
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(fitted[1])
+    with pytest.raises(ConfigDriftError, match=key):
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+
+
+@pytest.mark.parametrize("invalid", [1, "true"])
+def test_detector_rejects_non_bool_strict_config(invalid, fitted):
+    with pytest.raises(ValueError, match="strict_config must be a bool"):
+        DetectorAlertPipeline(fitted[0], strict_config=invalid)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("strict", [False, True])
+def test_single_detection_config_read(explicit, strict, fitted, tmp_path, monkeypatch, lines):
+    from unittest.mock import patch
+
+    bundle, raw = fitted
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(raw)
+    monkeypatch.setattr("src.pipeline.detector_bridge.DEFAULT_DETECTION_CONFIG", str(path))
+    windows = bundle.extract_windows(lines.iloc[:2].assign(severity_raw="FATAL"))
+    with patch("builtins.open", wraps=open) as spy:
+        bridge = DetectorAlertPipeline(bundle, detection_config_path=path if explicit else None, strict_config=strict)
+        assert thresholds(bridge) == (2, 3, 4)
+        assert bridge.detect(windows).counts_by_detector["Rule_FATAL"] == 0
+    assert [Path(c.args[0]) for c in spy.call_args_list if str(c.args[0]).endswith("detection.yaml")] == [path]
+
+
+@pytest.mark.parametrize("section,value", [("alert_engine", []), ("versions", False),
+                                           ("alert_engine", {"dedup_window_minutes": "15"})])
+def test_override_rejects_invalid_sections(section, value, fitted, tmp_path):
+    path = tmp_path / "detection.yaml"
+    path.write_text(yaml.safe_dump({"rule": RULE, section: value}), encoding="utf-8")
+    with pytest.raises(ValueError, match=section):
+        DetectorAlertPipeline(fitted[0], detection_config_path=path)
+
+
+def test_override_versions_prefer_bundle_and_fill_missing_keys(fitted, tmp_path):
+    bundle, _ = fitted
+    path = tmp_path / "detection.yaml"
+    versions = {"if_version": "override", "rule_version": "custom"}
+    path.write_text(yaml.safe_dump({"rule": RULE, "versions": versions}), encoding="utf-8")
+    bridge = DetectorAlertPipeline(bundle, detection_config_path=path)
+    assert bridge.factory.detector_versions == {**versions, **bundle.versions}

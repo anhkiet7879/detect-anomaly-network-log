@@ -707,3 +707,78 @@ def test_cli_help_explains_loki_skip_pushed(capsys):
     assert "--loki-skip-pushed" in help_text
     assert "Skip the first N parsed lines AFTER sorting by (ts_epoch, line_no)" in help_text
     assert "Requires --push-loki and cannot be combined with --write-pg." in help_text
+
+
+@pytest.mark.parametrize("content", ["", "bad line\n" + line(0, fatal=True)], ids=["empty", "malformed"])
+@pytest.mark.parametrize("case", ["missing-rule", "drift", "legacy"])
+def test_preflight_precedes_all_outputs(case, content, bundle, tmp_path):
+    from pathlib import Path
+
+    log, quarantine, out = (tmp_path / name for name in ("run.log", "bad.txt", "alerts.json"))
+    log.write_text(content, encoding="utf-8")
+    directory = tmp_path / "models"
+    manifest = Path(bundle.save(directory)["bundle_manifest"])
+    config = tmp_path / "detection.yaml"
+    if case == "missing-rule":
+        config.write_text("alert_engine: {dedup_window_minutes: 7}", encoding="utf-8")
+        error, reason = ValueError, "rule"
+    elif case == "drift":
+        config.write_bytes(Path(pipeline.bgl_pipeline.DEFAULT_DETECTION_CONFIG).read_bytes() + b"\n# drift\n")
+        error, reason = pipeline.ConfigDriftError, "SHA-256"
+    else:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        del data["dedup_window_minutes"]
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        config = None
+        error, reason = pipeline.ConfigDriftError, "dedup_window_minutes"
+    pg = Postgres()
+    loki = Loki(pg.events)
+    with pytest.raises(error, match=reason):
+        pipeline.run_bgl_pipeline(
+            log_path=log, bundle_dir=directory, detection_config=config, strict_config=case != "missing-rule",
+            quarantine_path=quarantine, pg_conn=pg, write_pg=True, push_to_loki=True, loki_client=loki,
+            out_alerts_json=out,
+        )
+    assert not quarantine.exists()
+    assert pg.events == []
+    assert loki.batches == []
+    assert not out.exists()
+
+
+def test_cli_strict_config_fit_run_and_drift(train_log, tmp_path, capsys):
+    from scripts.run_pipeline import main
+
+    config = tmp_path / "detection.yaml"
+    config.write_bytes(b"alert_engine: {dedup_window_minutes: 20}\n")
+    directory = tmp_path / "models"
+    options = ["--bundle-dir", str(directory), "--detection-config", str(config)]
+    assert main(["fit-bundle", "--log", str(train_log), *options]) == 0
+    assert pipeline.BGLModelBundle.load(directory).dedup_window_minutes == 20
+    capsys.readouterr()
+    args = ["run", "--log", str(train_log), "--strict-config", *options]
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["counts_by_detector"]["Rule_FATAL"] == 1
+    config.write_bytes(b"alert_engine: {dedup_window_minutes: 0}\n")
+    quarantine, out = tmp_path / "bad.txt", tmp_path / "alerts.json"
+    assert main([*args, "--quarantine", str(quarantine), "--out-alerts-json", str(out)]) == 1
+    assert "SHA-256" in capsys.readouterr().err
+    assert not quarantine.exists() and not out.exists()
+
+
+@pytest.mark.parametrize("invalid", [1, "yes"])
+def test_run_rejects_non_bool_strict_config_before_load(invalid):
+    with patch.object(pipeline.BGLModelBundle, "load") as load:
+        with pytest.raises(ValueError, match="strict_config must be a bool"):
+            pipeline.run_bgl_pipeline(log_path="unused.log", strict_config=invalid)
+        load.assert_not_called()
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_run_reads_detection_config_once(strict, bundle, train_log, tmp_path):
+    directory = tmp_path / "models"
+    bundle.save(directory)
+    with patch("builtins.open", wraps=open) as spy:
+        result = pipeline.run_bgl_pipeline(log_path=train_log, bundle_dir=directory, strict_config=strict)
+    assert result.counts_by_detector["Rule_FATAL"] == 1
+    assert list(result.timings_sec)[:3] == ["load_bundle", "preflight_config", "parse"]
+    assert len([c for c in spy.call_args_list if str(c.args[0]).endswith("detection.yaml")]) == 1
