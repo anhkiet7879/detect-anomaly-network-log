@@ -42,6 +42,7 @@ class Settings:
     ingest_sample_lines: int = 1000
     ingest_max_bad_ratio: float = 0.2
     incoming_dir: Path = REPO_ROOT / "data" / "incoming"
+    model_bundle_dir: Path = REPO_ROOT / "models" / "bgl"
 
 
 @lru_cache(maxsize=1)
@@ -54,6 +55,7 @@ def get_settings() -> Settings:
 
     max_mb = int(value("INGEST_MAX_MB", "200"))
     incoming_default = str(REPO_ROOT / "data" / "incoming")
+    bundle_default = str(REPO_ROOT / "models" / "bgl")
     return Settings(
         postgres_host=value("POSTGRES_HOST", "127.0.0.1"),
         postgres_port=int(value("POSTGRES_PORT", "5432")),
@@ -65,4 +67,5 @@ def get_settings() -> Settings:
         ingest_sample_lines=int(value("INGEST_SAMPLE_LINES", "1000")),
         ingest_max_bad_ratio=float(value("INGEST_MAX_BAD_RATIO", "0.2")),
         incoming_dir=Path(value("INGEST_DIR", incoming_default)),
+        model_bundle_dir=Path(value("MODEL_BUNDLE_DIR", bundle_default)),
     )
