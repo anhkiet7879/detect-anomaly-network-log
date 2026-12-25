@@ -55,6 +55,14 @@ python src/evaluation/runner.py --config config/experiment.yaml
 
 ### 3.3. Kiểm chứng bổ sung trên Frozen Model Bundle (`--strict-config`)
 
+`--strict-config` kiểm tra SHA-256 của **`config/detection.yaml`** và đối chiếu cấu hình với metadata của bundle (`rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` tương ứng với `window_sec` trong bundle, `versions`). Cờ này không kiểm tra `config/experiment.yaml`, `config/severity_rules.yaml` hay `config/drain3.ini`.
+
+Từ thư mục gốc của dự án, chạy lệnh sau và đối chiếu từng mã SHA-256 với [§1 của hồ sơ đóng băng](bgl_freeze_manifest.md). Chỉ tiếp tục khi cả 4 mã đều khớp.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -Path config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini | Format-List Path, Hash
+```
+
 Đối chiếu luồng suy luận thực tế trên bundle đóng băng **`v_20261225T152524Z_1f4e093651a4`** (xem [bgl_freeze_manifest.md](bgl_freeze_manifest.md)):
 - Khi chia `bgl_parsed.csv` theo thời gian với tỷ lệ 80/20, mốc chia là `1132680038`. Phạm vi `train_range_epoch = [1117838570, 1132679173]` phản ánh 3.753.146 dòng Train sạch, trong đó `1132679173` là thời điểm của dòng sạch cuối cùng.
 - Sau khoảng đệm 60 phút, ngưỡng Test theo dòng là `1132680038 + 3600 = 1132683638`. Để lấy trọn cửa sổ Test 5 phút đầu tiên của `runner.py` (`holdout_80_20`), dùng **`ts_epoch >= 1132683600`**. Ngưỡng theo dòng sẽ bỏ mất 38 giây đầu cửa sổ này.
@@ -78,7 +86,7 @@ with (data / "bgl_parsed.csv").open(encoding="utf-8-sig", newline="") as src, \
 '@ | python -
 ```
 
-Sau khi tạo tệp thành công, chạy dry-run với `--strict-config` để xác nhận **0 drift cấu hình** và ghi nhận số cảnh báo trước và sau khi gộp (`n_raw_alerts`, `n_deduped_alerts`, `counts_by_detector`).
+`scripts/run_pipeline.py run` không có cờ `--dry-run`. Sau khi tạo lát cắt Test, chạy lệnh dưới đây với `--strict-config`. Khi bỏ cả `--write-pg` và `--push-loki`, pipeline chạy suy luận trong bộ nhớ và không ghi vào PostgreSQL hay Loki. Lệnh vẫn xuất tệp JSON qua `--out-alerts-json`. Ghi nhận số cảnh báo trước và sau khi gộp cùng số liệu theo detector (`n_raw_alerts`, `n_deduped_alerts`, `counts_by_detector`).
 
 ```powershell
 python scripts/run_pipeline.py run --csv data/processed/bgl_test_locked.csv --bundle-dir models/bgl --strict-config --no-overlap-check --out-alerts-json reports/evaluation/t7_bundle_alerts.json
@@ -91,7 +99,7 @@ python scripts/run_pipeline.py run --csv data/processed/bgl_test_locked.csv --bu
 1. **`reports/evaluation/evaluation_folds_raw.csv`**: đầy đủ cột `scenario, fold, detector, train_size, test_size, gap_size, TP, FP, FN, TN, Precision, Recall, F1, Accuracy, MCC`.
 2. **`reports/evaluation/evaluation_mean_std_summary.csv`**: bảng tổng hợp `Mean ± Std` (`ddof=0`) cho cả 3 detector (`Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`) qua đủ 7 kịch bản.
 3. **`reports/evaluation/baseline_predictions.csv`**: xuất đủ dự đoán cho cả 3 detector (`Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`) theo cấu hình `output.prediction_detectors` trong `config/experiment.yaml`.
-4. **Phân tích lỗi FP/FN (`T9`):** trích xuất tối thiểu **5 ví dụ FP** và **5 ví dụ FN** điển hình theo từng nhóm detector (chú ý nêu rõ đặc thù nhãn BGL gắn chặt với log FATAL/FAILURE khi diễn giải kết quả IF `q = 0.99`).
+4. **Phân tích lỗi FP/FN (`T9`):** trích xuất **tối đa 5 ví dụ FP** và **tối đa 5 ví dụ FN** điển hình theo từng nhóm detector (nếu số lỗi thực tế ít hơn 5 thì báo cáo toàn bộ số lỗi hiện có; tuyệt đối không điều chỉnh ngưỡng hoặc tạo thêm ví dụ để đủ 5). Khi diễn giải kết quả IF `q = 0.99`, nêu rõ đặc thù nhãn BGL gắn chặt với log FATAL/FAILURE.
 5. **Báo cáo Synthetic Fault Injection (`T6`):** tổng hợp kết quả kiểm thử độ bền từ `tests/test_synthetic_fault_injection.py` (missing segment, duplicate logs, timestamp shift).
 6. **Kiểm tra liêm chính sau đánh giá (bắt buộc):**
    ```powershell

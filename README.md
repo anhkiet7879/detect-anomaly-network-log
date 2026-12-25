@@ -113,6 +113,8 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
      python scripts/run_pipeline.py run --log <duong-dan-file-bgl.log> --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
      ```
    - **Cách B — FastAPI (`POST /ingest`):**
+     Theo mặc định, `POST /ingest` gọi `run_bgl_pipeline()` với `strict_config=False` và dùng các ngưỡng đã đóng băng trong bundle, còn CLI với `--strict-config` kiểm tra thêm SHA-256 của `config/detection.yaml` và metadata của bundle trước khi suy luận.
+
      Mở [Swagger UI](http://127.0.0.1:8000/docs), gọi `POST /ingest` với `file`, `source=bgl`, `push_to_loki=true` (nhận HTTP `202` + `job_id`), rồi theo dõi `GET /ingest/{job_id}` cho tới `status: "DONE"`. File trùng khoảng thời gian đã nạp sẽ chuyển `FAILED` kèm `[overlap_min_epoch, overlap_max_epoch]`; khi có job khác đang chạy trả HTTP `409`.
 5. **Kiểm tra trực quan trên Grafana & API phản hồi:**
    - Mở [P6 Tổng quan cảnh báo](http://127.0.0.1:3000/d/p6-sample-alerts), đặt dải thời gian **UTC** của dữ liệu BGL.
@@ -120,7 +122,9 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
    - Mở **P8 Khám phá log** và truy vấn `{source="bgl", severity="FATAL"}`.
    - Kiểm tra `GET /alerts`, `GET /alerts/{alert_id}` (kèm toàn văn Markdown Playbook) và `PATCH /alerts/{alert_id}/feedback` tại [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 6. **Chạy bộ kiểm thử:**
+   `requirements.txt` không bao gồm `ruff`. Nếu muốn kiểm tra mã nguồn bằng Ruff, hãy cài bằng `python -m pip install ruff` trước khi chạy lệnh kiểm tra.
    ```powershell
+   # Tùy chọn, nếu đã cài Ruff
    python -m ruff check src tests scripts
    python -m pytest -q
    ```

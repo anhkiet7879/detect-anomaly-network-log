@@ -228,7 +228,20 @@ jobs:
       - name: Run Python vs SQL alert_loki_bounds parity test
         env:
           N310_TEST_PG_DSN: postgresql://vnpt_ci:vnpt_ci_test_only@127.0.0.1:5432/vnpt_log_ci
-        run: python -m pytest -v --tb=short tests/test_alert_links_sql_parity.py
+        run: |
+          python -m pytest -v --tb=short tests/test_alert_links_sql_parity.py --junitxml=/tmp/sql_parity_junit.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("/tmp/sql_parity_junit.xml").getroot()
+          suites = list(root.iter("testsuite"))
+          totals = {
+              key: sum(int(suite.attrib[key]) for suite in suites)
+              for key in ("tests", "skipped", "failures", "errors")
+          }
+          if totals["tests"] < 1 or any(totals[key] > 0 for key in ("skipped", "failures", "errors")):
+              raise SystemExit(f"SQL parity requires at least one test and no skips, failures or errors: {totals}")
+          PY
 
   docker-build-check:
     runs-on: ubuntu-latest
