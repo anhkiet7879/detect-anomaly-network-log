@@ -10,6 +10,7 @@ from src.pipeline.bgl_pipeline import (
     run_bgl_pipeline,
 )
 from src.pipeline.detector_bridge import (
+    ConfigDriftError,
     DetectionBatchResult,
     DetectorAlertPipeline,
     classify_if_alert_type,
@@ -18,6 +19,7 @@ from src.pipeline.model_bundle import BGLModelBundle
 
 __all__ = [
     "BGLModelBundle",
+    "ConfigDriftError",
     "DetectionBatchResult",
     "DetectorAlertPipeline",
     "classify_if_alert_type",

@@ -16,7 +16,7 @@ from src.evaluation.splitter import TimeSeriesDataSplitter
 from src.features.window_features import LINE_COLUMNS
 from src.loki import LokiClient
 from src.parser.bgl_parse_v2 import count_lines, iter_parse_bgl
-from src.pipeline.detector_bridge import DetectorAlertPipeline
+from src.pipeline.detector_bridge import DetectorAlertPipeline, _resolve_detection_config
 from src.pipeline.model_bundle import (
     DEFAULT_DETECTION_CONFIG,
     REQUIRED_LINE_COLUMNS,
@@ -233,7 +233,8 @@ def _write_transaction(conn):
 def run_bgl_pipeline(
     *, log_path=None, csv_path=None, lines_df=None, bundle=None, bundle_dir="models/bgl", source=None,
     start_line=0, max_lines=None, quarantine_path=None, fill_empty=True, enable_template_rules=True,
-    detection_config=None, push_to_loki=False, loki_client=None, loki_url=None, loki_batch_size=5000,
+    detection_config=None, strict_config: bool = False,
+    push_to_loki=False, loki_client=None, loki_url=None, loki_batch_size=5000,
     loki_skip_pushed: int = 0,
     write_pg=False, pg_conn=None, check_overlap=True, on_overlap="error", include_ground_truth=False,
     pg_chunk_size=1000, out_alerts_json=None,
@@ -253,6 +254,8 @@ def run_bgl_pipeline(
         raise ValueError("include_ground_truth must be a bool")
     if type(check_overlap) is not bool:
         raise ValueError("check_overlap must be a bool")
+    if type(strict_config) is not bool:
+        raise ValueError("strict_config must be a bool")
     loki_skip_pushed = _require_int(loki_skip_pushed, "loki_skip_pushed", min_value=0)
     if loki_skip_pushed > 0:
         if not push_to_loki:
@@ -279,6 +282,10 @@ def run_bgl_pipeline(
         last = now
 
     mark("load_bundle")
+    resolved_config = _resolve_detection_config(
+        bundle, detection_config_path=detection_config, strict_config=strict_config,
+    )
+    mark("preflight_config")
     stop = None if max_lines is None else start_line + max_lines
     if lines_df is not None:
         parsed = lines_df.iloc[start_line:stop].copy()
@@ -346,6 +353,7 @@ def run_bgl_pipeline(
             mark("extract_windows")
             detection = DetectorAlertPipeline(
                 bundle, enable_template_rules=enable_template_rules, detection_config_path=detection_config,
+                strict_config=strict_config, _resolved_config=resolved_config,
             ).detect(windows, source=source)
             summary.n_raw_alerts = len(detection.raw_alerts)
             summary.n_deduped_alerts = len(detection.deduped_alerts)
