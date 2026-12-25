@@ -225,6 +225,11 @@ jobs:
           LOKI_URL: http://127.0.0.1:3100
         run: python scripts/ci_smoke_test.py
 
+      - name: Run Python vs SQL alert_loki_bounds parity test
+        env:
+          N310_TEST_PG_DSN: postgresql://vnpt_ci:vnpt_ci_test_only@127.0.0.1:5432/vnpt_log_ci
+        run: python -m pytest -v --tb=short tests/test_alert_links_sql_parity.py
+
   docker-build-check:
     runs-on: ubuntu-latest
     steps:

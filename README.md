@@ -37,7 +37,7 @@ N3.10/
 │   └── templates/           # Bộ trích xuất log template (Drain3)
 ├── tests/                   # Bộ kiểm thử tự động pytest
 ├── docker-compose*.yml      # Cấu hình Docker Compose cho hệ thống & Grafana/Loki/DB
-├── requirements-api.txt     # Thư viện Python cho FastAPI service
+├── requirements.txt         # Thư viện Python cho dự án
 └── README.md
 ```
 
@@ -79,6 +79,52 @@ lại init hook và không seed lại dữ liệu demo.
 Các overlay `docker-compose.p6.yml`, `docker-compose.p7.yml` chỉ dành cho
 kiểm thử cô lập; không dùng chúng cho triển khai chung.
 Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `docker compose up -d`.
+
+---
+
+### Cài đặt sạch & Chạy Pipeline BGL đầu–cuối (Windows)
+
+1. **Tạo môi trường Python 3.11+ và cài phụ thuộc (1 file duy nhất):**
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   ```
+2. **Tạo `.env` và khởi động toàn bộ stack (PostgreSQL + Loki + Grafana + FastAPI):**
+   Sao chép `.env.example` thành `.env`, đổi mật khẩu phát triển riêng (`P7_GRAFANA_DB_PASSWORD` phải khác `POSTGRES_PASSWORD`), sau đó chạy:
+   ```powershell
+   docker compose config --quiet
+   docker compose --profile api config --quiet
+   docker compose --profile api up -d --build --wait
+   curl.exe -s http://127.0.0.1:8000/health
+   ```
+   Kỳ vọng trả `status: "ok"`, `postgres: true`, `loki: true`.
+3. **Tạo model bundle BGL đóng băng (nếu chưa có `models/bgl/CURRENT`):**
+   ```powershell
+   # Huấn luyện chuẩn trên BGL đã parse (holdout 80/20 sạch, buffer gap 60 phút)
+   python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_parsed.csv --bundle-dir models/bgl --train-ratio 0.8 --buffer-gap-mins 60
+
+   # Hoặc tạo bundle thử nhanh trên lát cắt nhỏ
+   python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_first20.csv --bundle-dir models/bgl --max-lines 50000
+   ```
+4. **Chạy suy luận & nạp cảnh báo + log theo 1 trong 2 cách:**
+   - **Cách A — CLI (`--strict-config` kiểm tra SHA-256 `config/detection.yaml` và metadata bundle):**
+     ```powershell
+     python scripts/run_pipeline.py run --log <duong-dan-file-bgl.log> --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
+     ```
+   - **Cách B — FastAPI (`POST /ingest`):**
+     Mở [Swagger UI](http://127.0.0.1:8000/docs), gọi `POST /ingest` với `file`, `source=bgl`, `push_to_loki=true` (nhận HTTP `202` + `job_id`), rồi theo dõi `GET /ingest/{job_id}` cho tới `status: "DONE"`. File trùng khoảng thời gian đã nạp sẽ chuyển `FAILED` kèm `[overlap_min_epoch, overlap_max_epoch]`; khi có job khác đang chạy trả HTTP `409`.
+5. **Kiểm tra trực quan trên Grafana & API phản hồi:**
+   - Mở [P6 Tổng quan cảnh báo](http://127.0.0.1:3000/d/p6-sample-alerts), đặt dải thời gian **UTC** của dữ liệu BGL.
+   - Bấm một `alert_id` để sang **P7 Chi tiết cảnh báo** (Evidence, Top features, `playbook_id`) → bấm **Mở log trong Loki Explore**.
+   - Mở **P8 Khám phá log** và truy vấn `{source="bgl", severity="FATAL"}`.
+   - Kiểm tra `GET /alerts`, `GET /alerts/{alert_id}` (kèm toàn văn Markdown Playbook) và `PATCH /alerts/{alert_id}/feedback` tại [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+6. **Chạy bộ kiểm thử & khung đánh giá đa kịch bản:**
+   ```powershell
+   python -m ruff check src tests scripts
+   python -m pytest -q
+   python src/evaluation/runner.py --config config/experiment.yaml
+   ```
 
 ---
 
