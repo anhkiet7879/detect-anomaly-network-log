@@ -359,3 +359,119 @@ def test_strict_parses_once_and_applies_optional_defaults(tmp_path, lines):
     assert parser.load.call_args.args == (raw,)
     assert thresholds(bridge) == (1, 3, 4)
     assert bridge.deduplicator.window_mins == 15
+
+
+@pytest.fixture(scope="module")
+def fitted_with_versions(tmp_path_factory, lines):
+    path = tmp_path_factory.mktemp("versions") / "detection.yaml"
+    versions = {"rule_version": 2, "if_version": "custom_if"}
+    path.write_bytes(yaml.safe_dump({"rule": RULE, "versions": versions}).encode())
+    return BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10), path
+
+
+def test_strict_explicit_versions_parse_once(fitted_with_versions):
+    from unittest.mock import patch
+
+    bundle, path = fitted_with_versions
+    with patch("src.pipeline.detector_bridge.yaml", wraps=yaml) as parser:
+        bridge = DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+    parser.load.assert_called_once()
+    assert parser.load.call_args.args == (path.read_bytes(),)
+    assert bridge.factory.detector_versions == {"rule_version": "2", "if_version": "custom_if"}
+
+
+@pytest.mark.parametrize("explicit,key", [
+    (True, "rule_version"), (True, "if_version"), (True, "extra"), (True, None),
+    (False, "if_version"), (False, None),
+])
+def test_strict_manifest_versions_drift(explicit, key, fitted_with_versions, fitted, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    if explicit:
+        original, path = fitted_with_versions
+    else:
+        original, raw = fitted
+        path = tmp_path / "detection.yaml"
+        path.write_bytes(raw)
+        assert original.versions == {"if_version": "if_bgl_v1.0"}
+    directory = tmp_path / "bundle"
+    manifest = Path(original.save(directory)["bundle_manifest"])
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if key is None:
+        del data["versions"]
+    else:
+        data["versions"][key] = "changed"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    assert bundle.detection_config_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(ConfigDriftError, match="versions differ from bundle metadata") as caught:
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+    assert isinstance(caught.value, ValueError)
+
+
+@pytest.mark.parametrize("duration,tampered", [(300, 600), (600, 300)])
+def test_strict_manifest_window_drift(duration, tampered, fitted, lines, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    path = tmp_path / "detection.yaml"
+    if duration == 300:
+        original, raw = fitted
+        path.write_bytes(raw)
+    else:
+        config = {"rule": RULE, "alert_engine": {"window_duration_sec": duration}}
+        path.write_bytes(yaml.safe_dump(config).encode())
+        original = BGLModelBundle.fit_from_clean_train(lines, detection_config=path, min_train_rows=10)
+    directory = tmp_path / "bundle"
+    saved_paths = original.save(directory)
+    matching = BGLModelBundle.load(directory)
+    assert matching.win_sec == duration
+    DetectorAlertPipeline(matching, detection_config_path=path, strict_config=True)
+
+    for name in ("bundle_manifest", "manifest"):
+        manifest = Path(saved_paths[name])
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["window_sec"] = tampered
+        if name == "manifest":
+            data["params"]["window_sec"] = tampered
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    assert bundle.win_sec == bundle.if_model.window_sec == tampered
+    assert bundle.detection_config_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(ConfigDriftError, match="window_duration_sec differs from bundle metadata"):
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+
+
+@pytest.mark.parametrize("config,reason", [
+    ([], "detection config mapping"),
+    ({"rule": RULE, "versions": []}, "versions mapping"),
+    ({"rule": RULE, "alert_engine": {"window_duration_sec": 0}}, "window_duration_sec"),
+    ({"rule": RULE, "alert_engine": {"window_duration_sec": False}}, "window_duration_sec"),
+    ({"rule": RULE, "alert_engine": {"window_duration_sec": "300"}}, "window_duration_sec"),
+])
+def test_strict_invalid_metadata_with_matching_hash(config, reason, saved, tmp_path):
+    from src.pipeline import ConfigDriftError
+
+    directory, manifest, data = saved
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(yaml.safe_dump(config).encode())
+    data["detection_config_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    bundle = BGLModelBundle.load(directory)
+    with pytest.raises(ConfigDriftError, match=reason):
+        DetectorAlertPipeline(bundle, detection_config_path=path, strict_config=True)
+
+
+def test_strict_missing_window_sec(fitted, tmp_path):
+    from types import SimpleNamespace
+
+    from src.pipeline.detector_bridge import ConfigDriftError, _resolve_detection_config
+
+    bundle, raw = fitted
+    path = tmp_path / "detection.yaml"
+    path.write_bytes(raw)
+    stub = SimpleNamespace(
+        rule_thresholds=bundle.rule_thresholds, dedup_window_minutes=bundle.dedup_window_minutes,
+        detection_config_sha256=bundle.detection_config_sha256, versions=bundle.versions,
+    )
+    with pytest.raises(ConfigDriftError, match="window_sec"):
+        _resolve_detection_config(stub, detection_config_path=path, strict_config=True)

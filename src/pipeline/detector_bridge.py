@@ -210,6 +210,7 @@ def _resolve_detection_config(
     config_bytes, fingerprint = _read_detection_config(resolved_det_cfg)
     bundle_rule = getattr(bundle, "rule_thresholds", None)
     bundle_dedup = getattr(bundle, "dedup_window_minutes", None)
+    bundle_win_sec = getattr(bundle, "win_sec", None)
     bundle_sha256 = getattr(bundle, "detection_config_sha256", None)
     bundle_versions = getattr(bundle, "versions", None) or {}
     bundle_rare_max = getattr(bundle, "rare_max", None)
@@ -219,6 +220,7 @@ def _resolve_detection_config(
         missing_meta = [key for key, value in (
             ("rule_thresholds", bundle_rule),
             ("dedup_window_minutes", bundle_dedup),
+            ("window_sec", bundle_win_sec),
             ("detection_config_sha256", bundle_sha256),
         ) if value is None]
         if missing_meta:
@@ -234,14 +236,14 @@ def _resolve_detection_config(
                 resolved_det_cfg, "frozen bundle rule_thresholds" if frozen else "external YAML rules",
             )
 
+    config_error = ConfigDriftError if strict_config else ValueError
     det_cfg = {}
     if strict_config or not frozen or bundle_dedup is None or not bundle_versions:
         raw = yaml.load(config_bytes, Loader=_DetectionConfigLoader)
         if raw is not None and not isinstance(raw, dict):
-            raise ValueError(f"{resolved_det_cfg}: expected a detection config mapping")
+            raise config_error(f"{resolved_det_cfg}: expected a detection config mapping")
         det_cfg = {} if raw is None else raw
 
-    config_error = ConfigDriftError if strict_config else ValueError
     rule = bundle_rule
     if strict_config or not frozen:
         yaml_rule = det_cfg.get("rule")
@@ -276,20 +278,30 @@ def _resolve_detection_config(
             dedup_window_minutes = _require_int(
                 (alert_engine or {}).get("dedup_window_minutes", 15), "alert_engine.dedup_window_minutes", min_value=0,
             )
+            if strict_config:
+                yaml_win_sec = _require_int(
+                    (alert_engine or {}).get("window_duration_sec", 300), "alert_engine.window_duration_sec", min_value=1,
+                )
         except ValueError as exc:
             if strict_config:
                 raise ConfigDriftError(f"{resolved_det_cfg}: {exc}") from exc
             raise
         if strict_config and dedup_window_minutes != bundle_dedup:
             raise ConfigDriftError(f"{resolved_det_cfg}: alert_engine.dedup_window_minutes differs from bundle metadata")
+        if strict_config and yaml_win_sec != bundle_win_sec:
+            raise ConfigDriftError(f"{resolved_det_cfg}: alert_engine.window_duration_sec differs from bundle metadata")
 
     versions = det_cfg.get("versions")
     if versions is not None and not isinstance(versions, dict):
-        raise ValueError(f"{resolved_det_cfg}: expected a versions mapping")
-    if frozen and bundle_versions:
+        raise config_error(f"{resolved_det_cfg}: expected a versions mapping")
+    if frozen and bundle_versions and not strict_config:
         resolved_versions = dict(bundle_versions)
     else:
         yaml_versions = {str(k): str(v) for k, v in (versions or {}).items()}
+        if strict_config:
+            expected_versions = {**yaml_versions, "if_version": yaml_versions.get("if_version", "if_bgl_v1.0")}
+            if dict(bundle_versions) != expected_versions:
+                raise ConfigDriftError(f"{resolved_det_cfg}: versions differ from bundle metadata")
         resolved_versions = {**yaml_versions, **bundle_versions}
 
     return _ResolvedDetectionConfig(
