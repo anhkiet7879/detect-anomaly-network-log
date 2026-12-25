@@ -11,6 +11,7 @@ Thành phần trong thư mục bundle (vd: `models/bgl/`):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -78,6 +79,12 @@ MAX_VALID_TS_EPOCH = 32503680000  # 3000-01-01T00:00:00Z (an toàn cho datetime.
 _MAX_VALID_TS_EPOCH_DEC = Decimal(MAX_VALID_TS_EPOCH)
 MAX_FILLED_WINDOWS = 1_000_000
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_RULE_DEFAULTS = {
+    "fatal_min_count": 1,
+    "new_template_min_lines": 1,
+    "rare_template_burst_min": 10,
+    "rare_template_train_max": 10,
+}
 
 
 def resolve_config_path(path: Optional[str | os.PathLike[str]], default_path: str) -> str:
@@ -125,6 +132,26 @@ def _require_finite_float(
     if min_value is not None and out < min_value:
         raise ValueError(f"{name} phải hữu hạn >= {min_value}, nhận {value!r}")
     return out
+
+
+def _read_detection_config(path: str) -> tuple[bytes, str]:
+    """Hash the same bytes that supply the detector thresholds."""
+    with open(path, "rb") as config:
+        raw = config.read()
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _rule_threshold(value: Any, name: str) -> int:
+    count = _require_int(value, name, min_value=1)
+    if _require_finite_float(count, name) != count:
+        raise ValueError(f"{name} vượt độ chính xác float64")
+    return count
+
+
+def _validate_rule_thresholds(rule: Mapping[str, int]) -> dict[str, int]:
+    if not isinstance(rule, Mapping) or not _RULE_DEFAULTS.keys() <= rule.keys():
+        raise ValueError(f"rule_thresholds phải chứa đủ các khóa {tuple(_RULE_DEFAULTS)}")
+    return {key: _rule_threshold(rule[key], f"rule_thresholds.{key}") for key in _RULE_DEFAULTS}
 
 
 def _normalize_source(value: Any, name: str = "source") -> str:
@@ -597,6 +624,8 @@ class BGLModelBundle:
         train_range_epoch: Optional[Sequence[int]] = None,
         n_train_lines: Optional[int] = None,
         n_train_windows: Optional[int] = None,
+        rule_thresholds: Optional[Mapping[str, int]] = None,
+        detection_config_sha256: Optional[str] = None,
     ) -> None:
         _validate_feature_col_name(
             zscore_detector.feature_col,
@@ -613,6 +642,16 @@ class BGLModelBundle:
         if if_win_sec != win_sec_i:
             raise ValueError(f"if_model.window_sec ({if_win_sec}) không khớp win_sec ({win_sec_i}).")
         rare_max_i = _require_int(rare_max, "rare_max", min_value=1)
+        if rule_thresholds is not None:
+            rule_thresholds = _validate_rule_thresholds(rule_thresholds)
+            if rule_thresholds["rare_template_train_max"] != rare_max_i:
+                raise ValueError("rule_thresholds.rare_template_train_max không khớp rare_max")
+        if detection_config_sha256 is not None:
+            if not isinstance(detection_config_sha256, str):
+                raise ValueError("detection_config_sha256 phải là chuỗi hex SHA-256")
+            detection_config_sha256 = detection_config_sha256.strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", detection_config_sha256):
+                raise ValueError("detection_config_sha256 phải gồm 64 ký tự hex")
         if isinstance(components, (str, bytes, Mapping)) or not isinstance(components, Sequence):
             raise ValueError(f"components phải là danh sách chuỗi (không phải str/bytes/dict), nhận {type(components).__name__}")
         if not isinstance(train_counts, Mapping):
@@ -634,6 +673,8 @@ class BGLModelBundle:
         self.train_counts: Dict[int, int] = parsed_train_counts
         self.win_sec = win_sec_i
         self.rare_max = rare_max_i
+        self.rule_thresholds = rule_thresholds
+        self.detection_config_sha256 = detection_config_sha256
         self.versions: Dict[str, str] = dict(versions) if versions else {}
         self.source = _normalize_source(source)
         if train_range_epoch is None:
@@ -699,8 +740,8 @@ class BGLModelBundle:
         resolved_det_cfg = resolve_config_path(detection_config, DEFAULT_DETECTION_CONFIG)
         resolved_exp_cfg = resolve_config_path(experiment_config, DEFAULT_EXPERIMENT_CONFIG)
 
-        with open(resolved_det_cfg, "r", encoding="utf-8") as f:
-            raw_det_cfg = yaml.load(f, Loader=_DetectionConfigLoader)
+        config_bytes, config_sha256 = _read_detection_config(resolved_det_cfg)
+        raw_det_cfg = yaml.load(config_bytes, Loader=_DetectionConfigLoader)
         det_cfg = {} if raw_det_cfg is None else raw_det_cfg
         if not isinstance(det_cfg, dict):
             raise ValueError(f"File cấu hình detection không hợp lệ: {resolved_det_cfg}")
@@ -718,11 +759,8 @@ class BGLModelBundle:
             "alert_engine.window_duration_sec",
             min_value=1,
         )
-        rare_max = _require_int(
-            _section("rule").get("rare_template_train_max", 10),
-            "rule.rare_template_train_max",
-            min_value=1,
-        )
+        rule_thresholds = _validate_rule_thresholds({**_RULE_DEFAULTS, **_section("rule")})
+        rare_max = rule_thresholds["rare_template_train_max"]
 
         z_cfg = _section("zscore")
         z_feature_col = _validate_feature_col_name(
@@ -794,6 +832,8 @@ class BGLModelBundle:
             rare_max=rare_max,
             versions=versions,
             source=resolved_source,
+            rule_thresholds=rule_thresholds,
+            detection_config_sha256=config_sha256,
             drain_config_bytes=drain_cfg_bytes,
             train_range_epoch=(int(work["ts_epoch"].min()), int(work["ts_epoch"].max())),
             n_train_lines=int(len(work)),
@@ -873,6 +913,9 @@ class BGLModelBundle:
                     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "window_sec": win_sec,
                     "rare_max": self.rare_max,
+                    **({"rule_thresholds": self.rule_thresholds} if self.rule_thresholds is not None else {}),
+                    **({"detection_config_sha256": self.detection_config_sha256}
+                       if self.detection_config_sha256 is not None else {}),
                     "components": self.components,
                     "train_counts": {str(k): int(v) for k, v in self.train_counts.items()},
                     "train_range_epoch": list(self.train_range_epoch) if self.train_range_epoch is not None else None,
@@ -1020,6 +1063,9 @@ class BGLModelBundle:
         else:
             win_sec = _require_int(man["win_sec"], f"{manifest_path}: win_sec", min_value=1)
         rare_max = _require_int(man["rare_max"], f"{manifest_path}: rare_max", min_value=1)
+        for key in ("rule_thresholds", "detection_config_sha256"):
+            if key in man and man[key] is None:
+                raise ValueError(f"{manifest_path}: {key} không được là null")
         source_val = _normalize_source(man.get("source", "bgl"), f"{manifest_path}: source")
         if not isinstance(man["components"], list):
             raise ValueError(f"{manifest_path}: components phải là list.")
@@ -1124,6 +1170,8 @@ class BGLModelBundle:
             rare_max=rare_max,
             versions=versions,
             source=source_val,
+            rule_thresholds=man.get("rule_thresholds"),
+            detection_config_sha256=man.get("detection_config_sha256"),
             drain_config_bytes=drain_cfg_bytes,
             train_range_epoch=man.get("train_range_epoch"),
             n_train_lines=man.get("n_train_lines"),

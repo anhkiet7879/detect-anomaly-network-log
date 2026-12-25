@@ -104,7 +104,7 @@ def table(counter_2d, rows, cols, title_row, width=11):
     return out
 
 
-def _is_valid_bgl_calendar(date_str: str, time_str: str) -> None:
+def _check_bgl_calendar(date_str: str, time_str: str) -> None:
     """Kiểm tra tính hợp lệ lịch của trường Date (YYYY.MM.DD) và Time (YYYY-MM-DD-HH.MM.SS.ffffff)."""
     datetime(int(date_str[0:4]), int(date_str[5:7]), int(date_str[8:10]))
     datetime(
@@ -123,7 +123,7 @@ def _match_to_record(m: re.Match[str], line_no: int) -> Optional[Dict[str, Any]]
     ep = int(m["epoch"])
     try:
         ts_utc = iso_utc(ep)
-        _is_valid_bgl_calendar(m["date"], m["time"])
+        _check_bgl_calendar(m["date"], m["time"])
     except (ValueError, OSError, OverflowError):
         return None
 
