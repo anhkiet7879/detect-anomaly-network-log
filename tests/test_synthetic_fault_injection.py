@@ -153,3 +153,57 @@ def test_unknown_duplicate_line_number_raises_error(baseline):
 def test_zero_timestamp_shift_raises_error(baseline):
     with pytest.raises(ValueError):
         inject_timestamp_shift(baseline, [30], 0)
+
+
+def test_synthetic_severity_map_matches_parser():
+    from scripts.generate_synthetic_faults import SEVERITY_MAP
+    from src.parser import bgl_parse_v2
+
+    assert SEVERITY_MAP == bgl_parse_v2.SEVERITY_MAP
+    assert SEVERITY_MAP is bgl_parse_v2.SEVERITY_MAP
+    assert SEVERITY_MAP["FAILURE"] == 1
+    assert SEVERITY_MAP["SEVERE"] == 2
+    assert SEVERITY_MAP["FATAL"] == 2
+    assert SEVERITY_MAP["ERROR"] == 3
+    assert SEVERITY_MAP["WARNING"] == 4
+    assert SEVERITY_MAP["INFO"] == 6
+
+
+def _assert_severity_norm(data):
+    from src.parser import bgl_parse_v2
+
+    for severity, value in (("FAILURE", 1), ("SEVERE", 2)):
+        rows = data["severity_raw"] == severity
+        assert rows.any(), severity
+        assert (data.loc[rows, "severity_norm"] == value).all(), severity
+
+    assert data["severity_norm"].tolist() == [
+        bgl_parse_v2.SEVERITY_MAP[s] for s in data["severity_raw"]
+    ]
+
+
+def test_synthetic_severity_norm_in_baseline_and_scenarios(baseline):
+    _assert_severity_norm(baseline)
+    for data in generate_scenarios(baseline).values():
+        _assert_severity_norm(data)
+
+
+def test_standalone_cli_severity_norm(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "generate_synthetic_faults.py"
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, str(script_path), "--output-dir", str(tmp_path)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    _assert_severity_norm(pd.read_csv(tmp_path / "baseline.csv"))

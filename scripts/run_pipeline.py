@@ -22,6 +22,7 @@ def main(argv=None) -> int:
     for command in (fit, run):
         command.add_argument("--max-lines", type=int)
         command.add_argument("--quarantine", dest="quarantine_path")
+        command.add_argument("--detection-config", dest="detection_config")
     fit.set_defaults(action=fit_bgl_bundle)
     fit.add_argument("--input", "--log", dest="input_path", required=True)
     fit.add_argument("--bundle-dir", dest="output_dir", default="models/bgl")
@@ -36,6 +37,11 @@ def main(argv=None) -> int:
     inputs.add_argument("--log", dest="log_path")
     inputs.add_argument("--csv", dest="csv_path")
     run.add_argument("--bundle-dir", default="models/bgl")
+    run.add_argument(
+        "--strict-config", action="store_true",
+        help="Reject legacy bundles missing freeze metadata and any detection.yaml SHA-256 drift "
+             "before processing input, including when --detection-config is supplied.",
+    )
     run.add_argument("--source")
     run.add_argument("--start-line", type=int, default=0)
     run.add_argument(

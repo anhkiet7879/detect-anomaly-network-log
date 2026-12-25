@@ -625,6 +625,7 @@ class BGLModelBundle:
         n_train_lines: Optional[int] = None,
         n_train_windows: Optional[int] = None,
         rule_thresholds: Optional[Mapping[str, int]] = None,
+        dedup_window_minutes: Optional[int] = None,
         detection_config_sha256: Optional[str] = None,
     ) -> None:
         _validate_feature_col_name(
@@ -646,6 +647,8 @@ class BGLModelBundle:
             rule_thresholds = _validate_rule_thresholds(rule_thresholds)
             if rule_thresholds["rare_template_train_max"] != rare_max_i:
                 raise ValueError("rule_thresholds.rare_template_train_max không khớp rare_max")
+        if dedup_window_minutes is not None:
+            dedup_window_minutes = _require_int(dedup_window_minutes, "dedup_window_minutes", min_value=0)
         if detection_config_sha256 is not None:
             if not isinstance(detection_config_sha256, str):
                 raise ValueError("detection_config_sha256 phải là chuỗi hex SHA-256")
@@ -674,6 +677,7 @@ class BGLModelBundle:
         self.win_sec = win_sec_i
         self.rare_max = rare_max_i
         self.rule_thresholds = rule_thresholds
+        self.dedup_window_minutes = dedup_window_minutes
         self.detection_config_sha256 = detection_config_sha256
         self.versions: Dict[str, str] = dict(versions) if versions else {}
         self.source = _normalize_source(source)
@@ -754,10 +758,16 @@ class BGLModelBundle:
                 raise ValueError(f"Mục {key} trong {resolved_det_cfg} phải là mapping, nhận {raw!r}")
             return raw
 
+        alert_engine_cfg = _section("alert_engine")
         win_sec = _require_int(
-            _section("alert_engine").get("window_duration_sec", 300),
+            alert_engine_cfg.get("window_duration_sec", 300),
             "alert_engine.window_duration_sec",
             min_value=1,
+        )
+        dedup_window_minutes = _require_int(
+            alert_engine_cfg.get("dedup_window_minutes", 15),
+            "alert_engine.dedup_window_minutes",
+            min_value=0,
         )
         rule_thresholds = _validate_rule_thresholds({**_RULE_DEFAULTS, **_section("rule")})
         rare_max = rule_thresholds["rare_template_train_max"]
@@ -833,6 +843,7 @@ class BGLModelBundle:
             versions=versions,
             source=resolved_source,
             rule_thresholds=rule_thresholds,
+            dedup_window_minutes=dedup_window_minutes,
             detection_config_sha256=config_sha256,
             drain_config_bytes=drain_cfg_bytes,
             train_range_epoch=(int(work["ts_epoch"].min()), int(work["ts_epoch"].max())),
@@ -914,6 +925,8 @@ class BGLModelBundle:
                     "window_sec": win_sec,
                     "rare_max": self.rare_max,
                     **({"rule_thresholds": self.rule_thresholds} if self.rule_thresholds is not None else {}),
+                    **({"dedup_window_minutes": self.dedup_window_minutes}
+                       if self.dedup_window_minutes is not None else {}),
                     **({"detection_config_sha256": self.detection_config_sha256}
                        if self.detection_config_sha256 is not None else {}),
                     "components": self.components,
@@ -1063,7 +1076,7 @@ class BGLModelBundle:
         else:
             win_sec = _require_int(man["win_sec"], f"{manifest_path}: win_sec", min_value=1)
         rare_max = _require_int(man["rare_max"], f"{manifest_path}: rare_max", min_value=1)
-        for key in ("rule_thresholds", "detection_config_sha256"):
+        for key in ("rule_thresholds", "dedup_window_minutes", "detection_config_sha256"):
             if key in man and man[key] is None:
                 raise ValueError(f"{manifest_path}: {key} không được là null")
         source_val = _normalize_source(man.get("source", "bgl"), f"{manifest_path}: source")
@@ -1171,6 +1184,7 @@ class BGLModelBundle:
             versions=versions,
             source=source_val,
             rule_thresholds=man.get("rule_thresholds"),
+            dedup_window_minutes=man.get("dedup_window_minutes"),
             detection_config_sha256=man.get("detection_config_sha256"),
             drain_config_bytes=drain_cfg_bytes,
             train_range_epoch=man.get("train_range_epoch"),
