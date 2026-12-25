@@ -1,6 +1,6 @@
 # ==============================================================================
 # N3.10 — Network Log Anomaly Detection (HKDN UTH - VNPT NET)
-# Version: 1.0.0 (Shared team + QA/Testing environment: Python 3.10 - 3.14)
+# Version: 1.0.0 (Shared team + QA/Testing environment: Python 3.11+)
 # Install: python -m pip install -r requirements.txt
 # ==============================================================================
 
@@ -14,7 +14,7 @@ PyYAML>=6.0,<7
 drain3>=0.9.11,<1.0
 
 # 3. Anomaly Detection Models & Evaluation Metrics (P1-P4, H7-H8, K1, T2-T3)
-scikit-learn>=1.4,<2
+scikit-learn>=1.9.1,<1.10
 
 # 4. Loki HTTP Client & PostgreSQL Driver (H9, P5-P7)
 requests>=2.31,<3

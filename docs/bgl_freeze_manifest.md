@@ -63,8 +63,11 @@ Do `models/bgl/` được gitignore để tránh đưa file nhị phân lên Git
 
 Lệnh kiểm tra `--strict-config` bên dưới dùng `models/bgl`, thư mục dành riêng cho bundle đóng băng chính thức `v_20261225T152524Z_1f4e093651a4`.
 
-- **Nhận bàn giao:** nhận trực tiếp bundle `v_20261225T152524Z_1f4e093651a4` từ Leader hoặc người phụ trách ML và đối chiếu đủ 6 mã SHA-256 với §2.2.
-- **Tái tạo tại máy:** dùng `fit-bundle` để ghi bundle vào `models/bgl_rebuild`, rồi xác nhận SHA-256 của `drain3_state.bin`, `isolation_forest.joblib` và `zscore_baseline.json` khớp chính xác với §2.2.
+- **Nhận bàn giao:** nhận trực tiếp bundle `v_20261225T152524Z_1f4e093651a4` từ Leader hoặc người phụ trách ML và đối chiếu đủ 6 mã SHA-256 với §2.2, kể cả mã của `isolation_forest.joblib`.
+- **Tái tạo tại máy (`models/bgl_rebuild`):** dùng `fit-bundle` để ghi bundle vào thư mục này, rồi kiểm tra:
+  - Đối chiếu SHA-256 của `zscore_baseline.json` với §2.2. Nếu môi trường giống hệt môi trường đóng băng, đối chiếu thêm SHA-256 của `drain3_state.bin`.
+  - Đối chiếu với §2.1 các trường `threshold` (`0.6591664513618092`) và `n_train_windows` (11.401 cửa sổ không rỗng) trong `manifest.json`, cùng `n_train_windows` (49.470 cửa sổ tổng cộng), `n_templates` và `detection_config_sha256` trong `bundle_manifest.json`.
+  - Không yêu cầu SHA-256 của `isolation_forest.joblib` khớp với §2.2 khi tái tạo. Hệ điều hành, nền tảng hoặc cách thư viện tuần tự hóa mô hình có thể làm thay đổi mã băm ngay cả khi `threshold` khớp chính xác.
 
 ```powershell
 # Ghi bundle tái tạo vào models/bgl_rebuild để giữ nguyên models/bgl/CURRENT

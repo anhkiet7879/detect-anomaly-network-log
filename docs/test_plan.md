@@ -57,6 +57,13 @@ python src/evaluation/runner.py --config config/experiment.yaml
 
 `--strict-config` kiểm tra SHA-256 của **`config/detection.yaml`** và đối chiếu cấu hình với metadata của bundle (`rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` tương ứng với `window_sec` trong bundle, `versions`). Cờ này không kiểm tra `config/experiment.yaml`, `config/severity_rules.yaml` hay `config/drain3.ini`.
 
+Nếu bạn đã clone dự án trên Windows trước khi `.gitattributes` quy định `eol=lf`, hãy chạy hai lệnh sau từ thư mục gốc để lấy lại 4 tệp cấu hình với ký tự xuống dòng LF. **Sao lưu mọi thay đổi cục bộ trước khi chạy** vì các lệnh này sẽ ghi đè chúng.
+
+```powershell
+Remove-Item config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini
+git checkout -- config/detection.yaml config/experiment.yaml config/severity_rules.yaml config/drain3.ini
+```
+
 Từ thư mục gốc của dự án, chạy lệnh sau và đối chiếu từng mã SHA-256 với [§1 của hồ sơ đóng băng](bgl_freeze_manifest.md). Chỉ tiếp tục khi cả 4 mã đều khớp.
 
 ```powershell
