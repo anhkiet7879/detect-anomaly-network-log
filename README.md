@@ -110,7 +110,8 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
 4. **Chạy suy luận & nạp cảnh báo + log theo 1 trong 2 cách:**
    - **Cách A — CLI (`--strict-config` kiểm tra SHA-256 `config/detection.yaml` và metadata bundle):**
      ```powershell
-     python scripts/run_pipeline.py run --log <duong-dan-file-bgl.log> --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
+     $LogFile = "data/raw/bgl/BGL/BGL.log"
+     python scripts/run_pipeline.py run --log $LogFile --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
      ```
    - **Cách B — FastAPI (`POST /ingest`):**
      Theo mặc định, `POST /ingest` gọi `run_bgl_pipeline()` với `strict_config=False` và dùng các ngưỡng đã đóng băng trong bundle, còn CLI với `--strict-config` kiểm tra thêm SHA-256 của `config/detection.yaml` và metadata của bundle trước khi suy luận.

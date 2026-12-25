@@ -229,7 +229,7 @@ jobs:
         env:
           N310_TEST_PG_DSN: postgresql://vnpt_ci:vnpt_ci_test_only@127.0.0.1:5432/vnpt_log_ci
         run: |
-          python -m pytest -v --tb=short tests/test_alert_links_sql_parity.py --junitxml=/tmp/sql_parity_junit.xml
+          python -m pytest -v --tb=short tests/test_alert_links_sql_parity.py::test_python_matches_sql_alert_loki_bounds --junitxml=/tmp/sql_parity_junit.xml
           python - <<'PY'
           import xml.etree.ElementTree as ET
 

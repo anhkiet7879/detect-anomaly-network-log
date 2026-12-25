@@ -61,14 +61,14 @@ Do `models/bgl/` được gitignore để tránh đưa file nhị phân lên Git
 
 ### 2.3. Lệnh tái tạo & Xác minh `--strict-config`
 
-Vì Git bỏ qua `models/bgl/`, hãy chọn một trong hai cách sau trước khi chạy `--strict-config`:
+Lệnh kiểm tra `--strict-config` bên dưới dùng `models/bgl`, thư mục dành riêng cho bundle đóng băng chính thức `v_20261225T152524Z_1f4e093651a4`.
 
 - **Nhận bàn giao:** nhận trực tiếp bundle `v_20261225T152524Z_1f4e093651a4` từ Leader hoặc người phụ trách ML và đối chiếu đủ 6 mã SHA-256 với §2.2.
-- **Tái tạo tại máy:** chạy `fit-bundle` bên dưới và xác nhận SHA-256 của `drain3_state.bin`, `isolation_forest.joblib` và `zscore_baseline.json` khớp chính xác với §2.2.
+- **Tái tạo tại máy:** dùng `fit-bundle` để ghi bundle vào `models/bgl_rebuild`, rồi xác nhận SHA-256 của `drain3_state.bin`, `isolation_forest.joblib` và `zscore_baseline.json` khớp chính xác với §2.2.
 
 ```powershell
-# Tái tạo bundle từ dữ liệu BGL đã parse (nếu máy kiểm thử chưa nhận bản sao bundle)
-python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_parsed.csv --bundle-dir models/bgl --train-ratio 0.8 --buffer-gap-mins 60
+# Ghi bundle tái tạo vào models/bgl_rebuild để giữ nguyên models/bgl/CURRENT
+python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_parsed.csv --bundle-dir models/bgl_rebuild --train-ratio 0.8 --buffer-gap-mins 60
 
 # Xác minh preflight --strict-config cho config/detection.yaml & metadata bundle (bỏ qua --write-pg/--push-loki nên không ghi DB/Loki; CLI không có cờ --dry-run)
 python scripts/run_pipeline.py run --csv data/processed/bgl_first20.csv --max-lines 5000 --bundle-dir models/bgl --strict-config --no-overlap-check
