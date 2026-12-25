@@ -55,6 +55,9 @@ Chịu trách nhiệm điều phối thực nghiệm:
   def predict(self, test_df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]: ...
   ```
 - Nạp 3 detector đại diện: `Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`.
+- `ZScoreBaselineDetector` kiểm tra `threshold` khi khởi tạo và khi gọi `predict()`. Ngưỡng phải là số thực
+  không âm và `float(threshold)` phải cho giá trị hữu hạn trong miền `float64`. Ví dụ,
+  `Decimal("1e10000").is_finite()` trả về `True`. Phép chuyển sang `float` cho `inf`, nên detector báo `ValueError`.
 - Tính toán đầy đủ các chỉ số: **TP, FP, FN, TN, Precision, Recall, F1-score, Accuracy, MCC**.
 - Tổng hợp kết quả đa kịch bản dưới dạng **Mean ± Std** và xuất ra file CSV báo cáo:
   - `reports/evaluation/evaluation_folds_raw.csv`: Chi tiết kết quả từng fold.
