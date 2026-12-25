@@ -50,6 +50,24 @@ Lệnh thực thi:
 ```powershell
 git fetch --tags
 git checkout -b feat/t7-bgl-frozen-evaluation bgl-freeze-v1.0
+```
+
+Trước khi chạy `runner.py`, nếu bạn đã clone dự án trên Windows trước khi `.gitattributes` quy định `eol=lf`, hãy chạy hai lệnh sau từ thư mục gốc để lấy lại 4 tệp cấu hình với ký tự xuống dòng LF. **Sao lưu mọi thay đổi cục bộ trước khi chạy** vì các lệnh này sẽ ghi đè chúng.
+
+```powershell
+Remove-Item config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini
+git restore --source=bgl-freeze-v1.0 --worktree -- config/detection.yaml config/experiment.yaml config/severity_rules.yaml config/drain3.ini
+```
+
+Từ thư mục gốc của dự án, đối chiếu mã SHA-256 của cả 4 tệp cấu hình với [§1 của hồ sơ đóng băng](bgl_freeze_manifest.md). **Chỉ mở Official Test (`runner.py`) khi cả 4 mã đều khớp.**
+
+```powershell
+Get-FileHash -Algorithm SHA256 -Path config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini | Format-List Path, Hash
+```
+
+Sau khi xác minh đủ 4 mã SHA-256, chạy đánh giá đa kịch bản:
+
+```powershell
 python src/evaluation/runner.py --config config/experiment.yaml
 ```
 
@@ -58,20 +76,7 @@ python src/evaluation/runner.py --config config/experiment.yaml
 - `src/evaluation/runner.py` (§3.2) là **luồng đánh giá offline chính** của `T7`–`T9`. Luồng này chạy đủ 7 kịch bản Zero-Leakage trên `bgl_windows_A.parquet` và `bgl_episodes.csv`, huấn luyện lại từ đầu trên tập Train sạch của từng fold và xuất các bảng metric chuẩn (`TP/FP/FN/TN`, `Precision/Recall/F1/Accuracy/MCC`) cùng `baseline_predictions.csv`.
 - `scripts/run_pipeline.py run` (§3.3) là **luồng suy luận vận hành đầu–cuối bổ sung** trên bundle đóng băng `models/bgl`, không huấn luyện lại mô hình. Trên lát cắt Test `ts_epoch >= 1132683600`, luồng này kiểm chứng bước preflight `--strict-config`, Drain3 ở trạng thái khóa, cả 3 tầng detector (gồm `Rule_NewTemplate` và `Rule_RareTemplate`), Alert Factory và Deduplication. Kết quả JSON dùng để đối chiếu cách các thành phần phối hợp trong thực tế và **không** thay thế bảng metric 7 kịch bản của `runner.py`.
 
-`--strict-config` kiểm tra SHA-256 của **`config/detection.yaml`** và đối chiếu cấu hình với metadata của bundle (`rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` tương ứng với `window_sec` trong bundle, `versions`). Cờ này không kiểm tra `config/experiment.yaml`, `config/severity_rules.yaml` hay `config/drain3.ini`.
-
-Nếu bạn đã clone dự án trên Windows trước khi `.gitattributes` quy định `eol=lf`, hãy chạy hai lệnh sau từ thư mục gốc để lấy lại 4 tệp cấu hình với ký tự xuống dòng LF. **Sao lưu mọi thay đổi cục bộ trước khi chạy** vì các lệnh này sẽ ghi đè chúng.
-
-```powershell
-Remove-Item config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini
-git restore --source=bgl-freeze-v1.0 --worktree -- config/detection.yaml config/experiment.yaml config/severity_rules.yaml config/drain3.ini
-```
-
-Từ thư mục gốc của dự án, chạy lệnh sau và đối chiếu từng mã SHA-256 với [§1 của hồ sơ đóng băng](bgl_freeze_manifest.md). Chỉ tiếp tục khi cả 4 mã đều khớp.
-
-```powershell
-Get-FileHash -Algorithm SHA256 -Path config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini | Format-List Path, Hash
-```
+`--strict-config` kiểm tra SHA-256 của **`config/detection.yaml`** và đối chiếu cấu hình với metadata của bundle (`rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` tương ứng với `window_sec` trong bundle, `versions`). Cờ này không kiểm tra `config/experiment.yaml`, `config/severity_rules.yaml` hay `config/drain3.ini` (cả 4 tệp cấu hình phải được đối chiếu SHA-256 trước tại §3.2).
 
 Đối chiếu luồng suy luận thực tế trên bundle đóng băng **`v_20261225T152524Z_1f4e093651a4`** (xem [bgl_freeze_manifest.md](bgl_freeze_manifest.md)):
 - Khi chia `bgl_parsed.csv` theo thời gian với tỷ lệ 80/20, mốc chia là `1132680038`. Phạm vi `train_range_epoch = [1117838570, 1132679173]` phản ánh 3.753.146 dòng Train sạch, trong đó `1132679173` là thời điểm của dòng sạch cuối cùng.
@@ -125,5 +130,5 @@ python scripts/run_pipeline.py run --csv data/processed/bgl_test_locked.csv --bu
 |---|---|---|
 | **Anh Kiệt** (Leader) | Duyệt Test Plan K16, gắn tag `bgl-freeze-v1.0` (K17), review liêm chính & tổng hợp bảng K18 | ☐ Đã xác nhận |
 | **Duy Khang** (Tester) | Đóng hướng MVP ở PR `#127`, người duy nhất chạy T7–T8 trên tag đóng băng, xuất bảng & ví dụ FP/FN | ☐ Đã xác nhận |
-| **Huy** (ML/Pipeline) | Phân tích 5 FP / 5 FN của Isolation Forest (T9) — **không** chỉnh `drain3.ini` / `score_quantile` | ☐ Đã xác nhận |
-| **Phước** (Rule/DB/UI) | Phân tích 5 FP / 5 FN của Rule & Z-score (T9) — **không** chỉnh ngưỡng `rule` / `zscore` | ☐ Đã xác nhận |
+| **Huy** (ML/Pipeline) | Phân tích tối đa 5 FP và tối đa 5 FN của Isolation Forest (T9) — **không** chỉnh `drain3.ini` / `score_quantile` | ☐ Đã xác nhận |
+| **Phước** (Rule/DB/UI) | Phân tích tối đa 5 FP và tối đa 5 FN của Rule & Z-score (T9) — **không** chỉnh ngưỡng `rule` / `zscore` | ☐ Đã xác nhận |
