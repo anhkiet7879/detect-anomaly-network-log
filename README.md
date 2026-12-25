@@ -104,8 +104,8 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
    # Huấn luyện chuẩn trên BGL đã parse (holdout 80/20 sạch, buffer gap 60 phút)
    python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_parsed.csv --bundle-dir models/bgl --train-ratio 0.8 --buffer-gap-mins 60
 
-   # Hoặc tạo bundle thử nhanh trên lát cắt nhỏ
-   python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_first20.csv --bundle-dir models/bgl --max-lines 50000
+   # Thử nhanh trên lát cắt nhỏ với bundle riêng để giữ nguyên models/bgl/CURRENT
+   python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_first20.csv --bundle-dir models/bgl_quick --max-lines 50000
    ```
 4. **Chạy suy luận & nạp cảnh báo + log theo 1 trong 2 cách:**
    - **Cách A — CLI (`--strict-config` kiểm tra SHA-256 `config/detection.yaml` và metadata bundle):**
@@ -119,12 +119,13 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
    - Bấm một `alert_id` để sang **P7 Chi tiết cảnh báo** (Evidence, Top features, `playbook_id`) → bấm **Mở log trong Loki Explore**.
    - Mở **P8 Khám phá log** và truy vấn `{source="bgl", severity="FATAL"}`.
    - Kiểm tra `GET /alerts`, `GET /alerts/{alert_id}` (kèm toàn văn Markdown Playbook) và `PATCH /alerts/{alert_id}/feedback` tại [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
-6. **Chạy bộ kiểm thử & khung đánh giá đa kịch bản:**
+6. **Chạy bộ kiểm thử:**
    ```powershell
    python -m ruff check src tests scripts
    python -m pytest -q
-   python src/evaluation/runner.py --config config/experiment.yaml
    ```
+
+   **Lưu ý:** `src/evaluation/runner.py` mở tập Test đã khóa và ghi đè `reports/evaluation/*.csv`. Chỉ người đánh giá độc lập (Duy Khang) chạy lệnh này sau khi gắn tag `bgl-freeze-v1.0` theo [kế hoạch kiểm thử](docs/test_plan.md).
 
 ---
 

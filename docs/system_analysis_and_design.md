@@ -7,7 +7,7 @@
 |---|---|
 | Nhánh | `main` (chuẩn bị đóng băng `bgl-freeze-v1.0`) |
 | Commit | `9a86386` (+ bản đồng bộ tiền đóng băng K15–K17) |
-| Cây mã nguồn | `TREE_HASH: c5826827967e8bc2d8aad91742a2c7d20a2a4048` |
+| Tag mục tiêu | `bgl-freeze-v1.0` (cố định Commit SHA sau khi merge PR) |
 | GVHD UTH | [Chưa cung cấp] |
 | Mentor/PM VNPT | [Chưa cung cấp] |
 | Ngày nộp chính thức | [Chưa cung cấp] |
@@ -624,7 +624,7 @@ Khi một luật không phát tín hiệu, đọc thêm ma trận nhầm lẫn �
 
 **H7.** `reports/h7/h7_summary.md` dùng Bộ A, seed 42, chọn tham số thử nghiệm trên phần cuối Train. Riêng `holdout_80_20`, Precision/Recall/F1 của Rule_FATAL là 0,708/1,000/0,829, Baseline_ZScore là 0,375/0,194/0,255 và IF_default là 0,826/0,245/0,378. IF_default có 8 FP nhưng bỏ sót nhiều hơn luật FATAL. Nhãn BGL gắn chặt với log FATAL/FAILURE. Quyết định ngày 15/12/2026 giữ `score_quantile=0.99` để IF bổ sung tín hiệu. Không suy rộng thứ hạng này sang mạng VNPT.
 
-**Giới hạn tái lập.** Đối chiếu trực tiếp `split_by_scenario` với Parquet và CSV đợt hiện tại cho 38.132 cửa sổ Train sạch và 22.814 Test ở `holdout_episodes_70_30`. Đặc tả Mốc 3 lưu ý chênh một cửa sổ so với lần chạy H7. Bản tóm tắt H7 không ghi kích thước từng fold để xác định lại chiều lệch. Cần chạy lại cùng splitter trước khi dùng kịch bản này làm chuẩn nghiệm thu. Với `holdout_80_20` hiện tại, Train sạch có 48.574 cửa sổ và Test có 12.357. Kích thước fold trong `reports/evaluation/evaluation_folds_raw.csv` không khớp, nên loại bảng cũ khỏi kết quả toàn BGL hiện hành.
+**Giới hạn tái lập.** Với `holdout_episodes_70_30`, [`reports/h7/if_eval_folds.csv`](../reports/h7/if_eval_folds.csv) ghi nhận 38.132 cửa sổ Train sạch và 22.813 cửa sổ Test ở fold 0. Khi chạy `split_by_scenario` với tệp Parquet và CSV đợt hiện tại, Train sạch vẫn có 38.132 cửa sổ, còn Test có 22.814 cửa sổ, nhiều hơn H7 một cửa sổ. Cần chạy lại cùng splitter trước khi dùng kịch bản này làm chuẩn nghiệm thu. Với `holdout_80_20` hiện tại, Train sạch có 48.574 cửa sổ và Test có 12.357. Kích thước fold trong `reports/evaluation/evaluation_folds_raw.csv` không khớp, nên loại bảng cũ khỏi kết quả toàn BGL hiện hành.
 
 **P2 cục bộ.** `docs/p2-week6.md` dùng 100.000 dòng đầu của `bgl_first20.csv`, 504 cửa sổ, fold 0 của `holdout_80_20`. Train sạch 395, gap 12, Test 89 cửa sổ, trong đó 33 có log và 12 có nhãn dương. NEW_TEMPLATE có TP/FP/FN/TN = 12/1/0/76, F1 = 0,9600. RARE_TEMPLATE_BURST có 0/0/12/77, F1 = 0. Có 56 cửa sổ rỗng góp vào TN và giới hạn dòng có thể cắt cửa sổ cuối. Kết quả này chỉ mô tả mẫu cục bộ.
 
@@ -797,7 +797,6 @@ Danh mục dưới đây gồm 40 tệp. Mỗi tên trong cột cuối được 
 **Bằng chứng đóng băng** 
 
 ```text
-TREE_HASH: c5826827967e8bc2d8aad91742a2c7d20a2a4048
 EXIT_CODE: 0
 collected 921 items
 888 passed, 33 skipped, 3 warnings in 44.17s
@@ -864,7 +863,7 @@ Tên tệp kiểm thử trong bảng dùng cùng quy ước rút gọn ở mục
 
 ### B. Hướng dẫn biên tập Word/PDF cho Duy Khang
 
-1. Áp dụng Heading 1 cho chương, Heading 2–3 cho tiểu mục và tạo lại mục lục tự động. Giữ nhánh, commit và TREE_HASH ở trang thông tin.
+1. Áp dụng Heading 1 cho chương, Heading 2–3 cho tiểu mục và tạo lại mục lục tự động. Giữ nhánh, commit và tag đóng băng ở trang thông tin.
 2. Render từng khối Mermaid bằng trình hỗ trợ Mermaid, xuất SVG để giữ độ nét. Đánh số bảy hình theo thứ tự ca sử dụng, kiến trúc, huấn luyện, nạp log, điều tra, ERD và triển khai. Kiểm tra nét đứt, dấu tiếng Việt và chiều mũi tên khi in.
 3. Chuyển công thức LaTeX sang Equation của Word hoặc định dạng toán tương đương. Kiểm tra căn thức MCC, chỉ số dưới, dấu bất đẳng thức và dấu ±.
 4. Lặp tiêu đề bảng khi sang trang, dùng trang ngang cho ma trận truy vết hoặc ERD nếu cần. Giữ nguyên tên cột, dấu gạch dưới, mã HTTP và đơn vị. Đối chiếu lại các dòng đánh dấu chưa cung cấp trước khi xuất PDF.

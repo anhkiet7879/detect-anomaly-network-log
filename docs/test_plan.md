@@ -23,7 +23,7 @@ Tài liệu khóa phạm vi, phương pháp và tiêu chí nghiệm thu kiểm t
 
 | Lớp | Mục tiêu | Công cụ / Bộ test | Điều kiện chạy |
 |---|---|---|---|
-| **1. Unit, Contract & Zero-Leakage** | Kiểm tra parser, Drain3, cửa sổ 5 phút, splitter, detector, Alert Engine, PlaybookLoader, bundle, pipeline, PG/Loki client, API (`40` file test) | `python scripts/freeze_and_test.py` (gọi `pytest`) | Máy cục bộ Python 3.11+ đã cài `requirements.txt` |
+| **1. Unit, Contract & Zero-Leakage** | Kiểm tra parser, Drain3, cửa sổ 5 phút, splitter, detector, Alert Engine, PlaybookLoader, bundle, pipeline, PG/Loki client, API (`40` file test) | `python -m pytest -q` | Máy cục bộ Python 3.11+ đã cài `requirements.txt` |
 | **2. Integration Stack** | Kiểm tra API ↔ PostgreSQL, Python/SQL parity `alert_loki_bounds`, Grafana P6/P7/P8 provisioning & role chỉ đọc `p7_grafana` | `scripts/ci_smoke_test.py`, `tests/test_alert_links_sql_parity.py`, `tests/test_grafana_provisioning.py`, `tests/test_grafana_dedup.py`, `tests/test_p6_alert_overview.py` | CI GitHub Actions + stack Compose cô lập (`N310_TEST_PG_DSN`, `P6_OVERVIEW_TEST=1`, `P7_COMPOSE_TEST=1`, `P12_COMPOSE_TEST=1`) |
 | **3. Synthetic Fault Injection (`T6`)** | Kiểm tra độ bền với dữ liệu bẩn: missing segment, duplicate logs, timestamp shift | `scripts/generate_synthetic_faults.py`, `tests/test_synthetic_fault_injection.py` | Python cục bộ (mặc định 120 dòng, `seed=42`) |
 | **4. Đánh giá độc lập BGL (`T7`–`T9`)** | Đo khách quan `Rule_FATAL` vs `Baseline_ZScore` vs `Isolation_Forest` (`Mean ± Std`) trên toàn bộ BGL và kiểm chứng bundle đóng băng | `src/evaluation/runner.py`, `scripts/run_pipeline.py run --strict-config` | Chỉ Duy Khang chạy sau khi gắn tag `bgl-freeze-v1.0` |
@@ -39,6 +39,8 @@ Tài liệu khóa phạm vi, phương pháp và tiêu chí nghiệm thu kiểm t
 
 ### 3.2. Quy trình chạy `T7` (Đánh giá đa kịch bản trên 61.841 cửa sổ BGL)
 
+> **Lịch sử sử dụng Test:** Trước ngày đóng băng 25/12/2026, H7 ([`reports/h7/`](../reports/h7/h7_summary.md)) đã đánh giá cả 7 kịch bản BGL này trên Test. H7 chỉ dùng tập validation tách từ cuối Train của từng fold để chọn siêu tham số. Theo quyết định ngày 15/12/2026, cấu hình đóng băng giữ `score_quantile=0.99`.
+
 Dữ liệu đầu vào chuẩn:
 - `data/features/bgl_windows_A.parquet` (61.841 cửa sổ 5 phút, 20 cột đặc trưng Bộ A)
 - `data/processed/bgl_episodes.csv` (730 đợt sự cố, gap 900 giây — **không** dùng `reports/bgl_episodes.csv` 300 giây)
@@ -53,13 +55,34 @@ python src/evaluation/runner.py --config config/experiment.yaml
 
 ### 3.3. Kiểm chứng bổ sung trên Frozen Model Bundle (`--strict-config`)
 
-Đối chiếu luồng suy luận thực tế trên bundle đóng băng **`v_20261225T115541Z_dab194902cf0`** (xem [bgl_freeze_manifest.md](bgl_freeze_manifest.md)):
-- Phạm vi Train sạch của bundle: `train_range_epoch = [1117838570, 1132679173]` (3.753.146 dòng).
-- Lát cắt Test khóa bắt đầu sau khoảng đệm an toàn 60 phút: `ts_epoch >= 1132679173 + 3600` (`1132682773`).
-- Chạy dry-run (hoặc trên stack kiểm thử cô lập) với `--strict-config` để xác nhận **0 drift cấu hình**, ghi nhận số cảnh báo trước & sau gộp (`n_raw_alerts`, `n_deduped_alerts`, `counts_by_detector`):
-  ```powershell
-  python scripts/run_pipeline.py run --csv <test_locked_slice.csv> --bundle-dir models/bgl --strict-config --no-overlap-check --out-alerts-json reports/evaluation/t7_bundle_alerts.json
-  ```
+Đối chiếu luồng suy luận thực tế trên bundle đóng băng **`v_20261225T152524Z_1f4e093651a4`** (xem [bgl_freeze_manifest.md](bgl_freeze_manifest.md)):
+- Khi chia `bgl_parsed.csv` theo thời gian với tỷ lệ 80/20, mốc chia là `1132680038`. Phạm vi `train_range_epoch = [1117838570, 1132679173]` phản ánh 3.753.146 dòng Train sạch, trong đó `1132679173` là thời điểm của dòng sạch cuối cùng.
+- Sau khoảng đệm 60 phút, ngưỡng Test theo dòng là `1132680038 + 3600 = 1132683638`. Để lấy trọn cửa sổ Test 5 phút đầu tiên của `runner.py` (`holdout_80_20`), dùng **`ts_epoch >= 1132683600`**. Ngưỡng theo dòng sẽ bỏ mất 38 giây đầu cửa sổ này.
+
+Từ thư mục gốc của dự án, tạo lát cắt Test đã khóa bằng cách đọc từng dòng CSV để giới hạn bộ nhớ trên máy có 8–16 GB RAM.
+
+```powershell
+@'
+import csv
+from pathlib import Path
+
+data = Path("data/processed")
+with (data / "bgl_parsed.csv").open(encoding="utf-8-sig", newline="") as src, \
+     (data / "bgl_test_locked.csv").open("w", encoding="utf-8", newline="") as dst:
+    rows = csv.reader(src)
+    header = next(rows)
+    ts = header.index("ts_epoch")
+    out = csv.writer(dst)
+    out.writerow(header)
+    out.writerows(row for row in rows if int(row[ts]) >= 1132683600)
+'@ | python -
+```
+
+Sau khi tạo tệp thành công, chạy dry-run với `--strict-config` để xác nhận **0 drift cấu hình** và ghi nhận số cảnh báo trước và sau khi gộp (`n_raw_alerts`, `n_deduped_alerts`, `counts_by_detector`).
+
+```powershell
+python scripts/run_pipeline.py run --csv data/processed/bgl_test_locked.csv --bundle-dir models/bgl --strict-config --no-overlap-check --out-alerts-json reports/evaluation/t7_bundle_alerts.json
+```
 
 ---
 
