@@ -111,8 +111,11 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
    - **Cách A — CLI (`--strict-config` kiểm tra SHA-256 `config/detection.yaml` và metadata bundle):**
      ```powershell
      $LogFile = "data/raw/bgl/BGL/BGL.log"
-     # Dùng --max-lines 5000 cho lần chạy thử (BGL.log có ~4,7 triệu dòng và gồm cả phần Test; bỏ --max-lines khi cần nạp trọn tệp)
-     python scripts/run_pipeline.py run --log $LogFile --max-lines 5000 --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
+     # Chạy thử 5.000 dòng đầu (không ghi DB/Loki để tránh báo trùng khoảng thời gian khi nạp đầy đủ sau đó)
+     python scripts/run_pipeline.py run --log $LogFile --max-lines 5000 --bundle-dir models/bgl --strict-config --no-overlap-check
+
+     # Nạp thật vào PostgreSQL & Loki (lưu ý BGL.log có ~4,7 triệu dòng gồm cả phần Test)
+     python scripts/run_pipeline.py run --log $LogFile --bundle-dir models/bgl --strict-config --write-pg --push-loki --on-overlap error
      ```
    - **Cách B — FastAPI (`POST /ingest`):**
      Theo mặc định, `POST /ingest` gọi `run_bgl_pipeline()` với `strict_config=False` và dùng các ngưỡng đã đóng băng trong bundle, còn CLI với `--strict-config` kiểm tra thêm SHA-256 của `config/detection.yaml` và metadata của bundle trước khi suy luận.

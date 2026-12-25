@@ -39,7 +39,7 @@ Tài liệu khóa phạm vi, phương pháp và tiêu chí nghiệm thu kiểm t
 
 ### 3.2. Quy trình chạy `T7` (Đánh giá đa kịch bản trên 61.841 cửa sổ BGL)
 
-> **Lịch sử sử dụng Test:** Trước ngày đóng băng 25/12/2026, H7 ([`reports/h7/`](../reports/h7/h7_summary.md)) đã đánh giá cả 7 kịch bản BGL này trên Test. H7 chỉ dùng tập validation tách từ cuối Train của từng fold để chọn siêu tham số. Theo quyết định ngày 15/12/2026, cấu hình đóng băng giữ `score_quantile=0.99`.
+> **Lịch sử sử dụng Test:** Trước ngày đóng băng 25/12/2026, H7 ([`reports/h7/`](../reports/h7/h7_summary.md)) đã đánh giá cả 7 kịch bản BGL này trên Test. H7 chỉ dùng tập validation tách từ cuối Train của từng fold để chọn siêu tham số. Theo quyết định ngày 15/12/2026, cấu hình đóng băng giữ `score_quantile=0.99`. `T7`–`T9` kiểm chứng độc lập khả năng tái lập kết quả của cả 3 detector (`Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`) trên cấu hình đóng băng và phải nêu rõ việc H7 đã đánh giá trên Test trong báo cáo đánh giá cuối cùng.
 
 Dữ liệu đầu vào chuẩn:
 - `data/features/bgl_windows_A.parquet` (61.841 cửa sổ 5 phút, 20 cột đặc trưng Bộ A)
@@ -55,13 +55,16 @@ python src/evaluation/runner.py --config config/experiment.yaml
 
 ### 3.3. Kiểm chứng bổ sung trên Frozen Model Bundle (`--strict-config`)
 
+- `src/evaluation/runner.py` (§3.2) là **luồng đánh giá offline chính** của `T7`–`T9`. Luồng này chạy đủ 7 kịch bản Zero-Leakage trên `bgl_windows_A.parquet` và `bgl_episodes.csv`, huấn luyện lại từ đầu trên tập Train sạch của từng fold và xuất các bảng metric chuẩn (`TP/FP/FN/TN`, `Precision/Recall/F1/Accuracy/MCC`) cùng `baseline_predictions.csv`.
+- `scripts/run_pipeline.py run` (§3.3) là **luồng suy luận vận hành đầu–cuối bổ sung** trên bundle đóng băng `models/bgl`, không huấn luyện lại mô hình. Trên lát cắt Test `ts_epoch >= 1132683600`, luồng này kiểm chứng bước preflight `--strict-config`, Drain3 ở trạng thái khóa, cả 3 tầng detector (gồm `Rule_NewTemplate` và `Rule_RareTemplate`), Alert Factory và Deduplication. Kết quả JSON dùng để đối chiếu cách các thành phần phối hợp trong thực tế và **không** thay thế bảng metric 7 kịch bản của `runner.py`.
+
 `--strict-config` kiểm tra SHA-256 của **`config/detection.yaml`** và đối chiếu cấu hình với metadata của bundle (`rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` tương ứng với `window_sec` trong bundle, `versions`). Cờ này không kiểm tra `config/experiment.yaml`, `config/severity_rules.yaml` hay `config/drain3.ini`.
 
 Nếu bạn đã clone dự án trên Windows trước khi `.gitattributes` quy định `eol=lf`, hãy chạy hai lệnh sau từ thư mục gốc để lấy lại 4 tệp cấu hình với ký tự xuống dòng LF. **Sao lưu mọi thay đổi cục bộ trước khi chạy** vì các lệnh này sẽ ghi đè chúng.
 
 ```powershell
 Remove-Item config/detection.yaml, config/experiment.yaml, config/severity_rules.yaml, config/drain3.ini
-git checkout -- config/detection.yaml config/experiment.yaml config/severity_rules.yaml config/drain3.ini
+git restore --source=bgl-freeze-v1.0 --worktree -- config/detection.yaml config/experiment.yaml config/severity_rules.yaml config/drain3.ini
 ```
 
 Từ thư mục gốc của dự án, chạy lệnh sau và đối chiếu từng mã SHA-256 với [§1 của hồ sơ đóng băng](bgl_freeze_manifest.md). Chỉ tiếp tục khi cả 4 mã đều khớp.
