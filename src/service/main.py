@@ -1,7 +1,7 @@
 """FastAPI app N3.10.
 
 Chạy trên Windows:
-    python -m pip install -r requirements-api.txt
+    python -m pip install -r requirements.txt
     python -m uvicorn src.service.main:app --host 127.0.0.1 --port 8000 --reload
     Mở http://127.0.0.1:8000/docs
 """

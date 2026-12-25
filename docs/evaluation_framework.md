@@ -31,7 +31,7 @@ Hệ thống cho phép tham số hóa toàn bộ chiến lược thực nghiệm
   - `holdout_70_30`: Train 70% thời gian đầu, Test 30% thời gian cuối.
   - `holdout_60_40`: Train 60% thời gian đầu, Test 40% thời gian cuối.
 - **Holdout (theo đợt sự cố - episodes):**
-  - `holdout_episodes_70_30`: Cắt theo danh sách các đợt sự cố từ `reports/bgl_episodes.csv`, bảo đảm trọn vẹn toàn bộ một đợt sự cố không bị chia cắt làm đôi giữa hai tập.
+  - `holdout_episodes_70_30`: Cắt theo danh sách các đợt sự cố từ `data/processed/bgl_episodes.csv` (bản 900 giây / 730 đợt chuẩn của H2; không dùng `reports/bgl_episodes.csv` 300 giây / 820 đợt của `scripts/check_bgl.py`), bảo đảm trọn vẹn toàn bộ một đợt sự cố không bị chia cắt làm đôi giữa hai tập.
 - **Cross-Validation chuỗi thời gian:**
   - `expanding_cv`: Cửa sổ Train mở rộng dần theo thời gian (Walk-forward validation), kiểm tra tính thích ứng khi tích lũy thêm dữ liệu.
   - `rolling_cv`: Cửa sổ trượt Train có độ dài cố định trượt tịnh tiến theo thời gian, kiểm tra độ bền vững với sự thay đổi phân phối (concept drift).
@@ -62,10 +62,13 @@ Chịu trách nhiệm điều phối thực nghiệm:
 - Tổng hợp kết quả đa kịch bản dưới dạng **Mean ± Std** và xuất ra file CSV báo cáo:
   - `reports/evaluation/evaluation_folds_raw.csv`: Chi tiết kết quả từng fold.
   - `reports/evaluation/evaluation_mean_std_summary.csv`: Bảng tổng hợp Mean ± Std cho toàn bộ kịch bản.
+  - `reports/evaluation/baseline_predictions.csv`: Dự đoán chi tiết từng cửa sổ theo `output.prediction_detectors` trong `config/experiment.yaml` (`["Rule_FATAL", "Baseline_ZScore", "Isolation_Forest"]`) phục vụ phân tích FP/FN cho cả 3 tầng phát hiện.
 
 ---
 
 ## 4. Hướng dẫn chạy thực nghiệm
+
+> **Điều kiện chạy:** Chỉ **người đánh giá độc lập (Duy Khang)** được phép chạy `src/evaluation/runner.py` **sau khi** đã gắn Git tag đóng băng `bgl-freeze-v1.0` và hoàn tất đối chiếu SHA-256 của cả 4 tệp cấu hình (xem [test_plan.md](test_plan.md) §3.2 và [README.md](../README.md)). Không tự ý chạy lại hoặc chỉnh sửa cấu hình/mã nguồn trong quá trình đánh giá.
 
 Để chạy toàn bộ khung đánh giá đa kịch bản:
 ```bash

@@ -1,8 +1,8 @@
-"""Lấy nội dung playbook theo playbook_id cho GET /alerts/{id} (H11).
+"""Resolve playbooks by ID for GET /alerts/{id} (H11).
 
-Bộ nạp playbook của Kiệt (K9 `src/alert/playbook_loader.py`, PR #88/#89) chưa merge
-vào main. Vì vậy module này import trễ: khi bộ nạp chưa có hoặc lỗi, API vẫn trả
-alert, chỉ có trường `playbook` = null. Không cần sửa H11 khi K9 merge.
+The K9 loader (src/alert/playbook_loader.py) has been merged. This module
+still loads playbooks lazily. If a playbook is missing or malformed, the API
+returns the alert with a null playbook field.
 """
 
 import logging
