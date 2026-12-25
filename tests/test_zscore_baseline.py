@@ -108,6 +108,37 @@ def test_rejects_invalid_threshold_assigned_after_fit():
         detector.predict(pd.DataFrame({"f_n_logs": [10]}))
 
 
+def test_rejects_finite_decimal_threshold_that_overflows_float64():
+    threshold = Decimal("1e10000")
+    assert threshold.is_finite()
+    assert float(threshold) == math.inf
+
+    with pytest.raises(ValueError, match="threshold"):
+        ZScoreBaselineDetector(threshold=threshold)
+
+    detector = ZScoreBaselineDetector().fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+    learned_state = (detector.median_, detector.mad_)
+    assert learned_state != (0.0, 1.0)
+    detector.threshold = threshold
+
+    with pytest.raises(ValueError, match="threshold"):
+        detector.predict(pd.DataFrame({"f_n_logs": [10]}))
+    assert (detector.median_, detector.mad_) == learned_state
+
+
+@pytest.mark.parametrize(("threshold", "expected_labels"), [
+    pytest.param(Decimal("3.0"), [0, 1], id="decimal_3"),
+    pytest.param(Decimal.from_float(float(np.finfo(np.float64).max)), [0, 0], id="float64_max"),
+])
+def test_accepts_decimal_threshold_with_finite_float64_conversion(threshold, expected_labels):
+    assert math.isfinite(float(threshold))
+    detector = ZScoreBaselineDetector(threshold=threshold).fit(pd.DataFrame({"f_n_logs": [1, 3, 7]}))
+
+    labels, _ = detector.predict(pd.DataFrame({"f_n_logs": [3, 127]}))
+
+    np.testing.assert_array_equal(labels, expected_labels)
+
+
 def test_rejects_invalid_registered_threshold(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "PROJECT_ROOT", str(tmp_path))
     config = tmp_path / "experiment.yaml"
