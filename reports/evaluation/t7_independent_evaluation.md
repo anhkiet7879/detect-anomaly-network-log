@@ -1,33 +1,32 @@
-# T7 - B?o c?o ??nh gi? ??c l?p tr?n t?p Test BGL
+# T7 - Báo cáo đánh giá độc lập trên tập Test BGL
 
-## 1. Th?ng tin chung
+## 1. Thông tin chung
 
-| H?ng m?c | N?i dung |
+| Hạng mục | Nội dung |
 |---|---|
-| ?? t?i | N3.10 - Ph?t hi?n b?t th??ng trong log v? d? li?u v?n h?nh m?ng |
-| ??n v? | UTH - VNPT NET |
-| C?ng vi?c | T7 / Issue #55 |
-| Ng??i th?c hi?n | L? Duy Khang |
-| Vai tr? | Independent Tester |
-| Ng?y th?c hi?n | 26/12/2026 |
-| Freeze tag | bgl-freeze-v1.0 |
-| Freeze commit | ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6 |
-| Branch | feat/t7-bgl-frozen-evaluation |
-| Tr?ng th?i | TECHNICAL PASS - Ch? reviewer nghi?m thu |
+| Đề tài | N3.10 - Phát hiện bất thường trong log và dữ liệu vận hành mạng |
+| Đơn vị | UTH - VNPT NET |
+| Công việc | T7 / Issue #55 |
+| Người thực hiện | Lý Duy Khang |
+| Vai trò | Independent Tester |
+| Ngày thực hiện | 26/12/2026 |
+| Freeze tag | `bgl-freeze-v1.0` |
+| Freeze commit | `ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6` |
+| Branch | `feat/t7-bgl-frozen-evaluation` |
+| Trạng thái | TECHNICAL PASS - Chờ reviewer nghiệm thu |
 
-## 2. M?c ti?u v? ph?m vi
+## 2. Mục tiêu và phạm vi
 
-??nh gi? ??c l?p to?n b? BGL b?ng Evaluation Framework
-ch?nh th?c v?i Rule_FATAL, Baseline_ZScore v? Isolation_Forest.
+Đánh giá độc lập toàn bộ BGL bằng Evaluation Framework chính thức với Rule_FATAL,
+Baseline_ZScore và Isolation_Forest.
 
-Kh?ng s? d?ng h??ng MVP t?i PR #127.
-Kh?ng s?a detector, threshold ho?c c?u h?nh ?? ??ng b?ng.
-Kh?ng s? d?ng Test ?? l?a ch?n si?u tham s?.
+Không sử dụng hướng MVP tại PR #127. Không sửa detector, threshold hoặc cấu hình
+đã đóng băng. Không sử dụng Test để lựa chọn siêu tham số.
 
-## 3. M?i tr??ng th?c thi
+## 3. Môi trường thực thi
 
-| Th?nh ph?n | Phi?n b?n |
-| --- | --- |
+| Thành phần | Phiên bản |
+|---|---|
 | Python | 3.11.9 |
 | pandas | 2.2.3 |
 | numpy | 2.4.6 |
@@ -35,28 +34,28 @@ Kh?ng s? d?ng Test ?? l?a ch?n si?u tham s?.
 | scikit-learn | 1.9.1 |
 | PyYAML | 6.0.3 |
 
-H? ?i?u h?nh: Windows. Shell: PowerShell.
-Pip check: kh?ng ph?t hi?n dependency b? l?i.
+Hệ điều hành: Windows. Shell: PowerShell.
+Pip check: không phát hiện dependency bị lỗi.
 
-## 4. D? li?u ??u v?o
+## 4. Dữ liệu đầu vào
 
-| Ch? ti?u | Gi? tr? |
+| Chỉ tiêu | Giá trị |
 |---|---:|
-| T?ng s? c?a s? BGL | 61.841 |
-| ?? d?i c?a s? | 300 gi?y |
-| T?ng s? c?t | 26 |
-| ??c tr?ng B? A | 20 |
+| Tổng số cửa sổ BGL | 61.841 |
+| Độ dài cửa sổ | 300 giây |
+| Tổng số cột | 26 |
+| Đặc trưng Bộ A | 20 |
 | Normal windows | 60.787 |
 | Anomaly windows | 1.054 |
 | Episodes | 730 |
-| T?ng s? d?ng log b?t th??ng | 348.460 |
-| Timestamp tr?ng l?p | 0 |
+| Tổng số dòng log bất thường | 348.460 |
+| Timestamp trùng lặp | 0 |
 | Data Contract | 15/15 PASS |
 
-### 4.1. SHA-256 c?u h?nh v? d? li?u
+### 4.1. SHA-256 cấu hình và dữ liệu
 
-| T?p | SHA-256 |
-| --- | --- |
+| Tệp | SHA-256 |
+|---|---|
 | config/detection.yaml | 09737c1d351f35aa0c400c394f82a0d6722ce7df71977f87b88928b990fa7047 |
 | config/experiment.yaml | 629030e5989df85d22185dd9a9b70e4c12ad7d0d2d220013a8cb716e070902af |
 | config/severity_rules.yaml | b4f24c12088ba3ed945a82d5566111c90cadfd39153cfbf992f0670a795036b9 |
@@ -64,23 +63,22 @@ Pip check: kh?ng ph?t hi?n dependency b? l?i.
 | data/features/bgl_windows_A.parquet | 07a281ae0e9c0957cc79cb9c18e7dca735a3a554e99fc43bd4545f4af8d7af56 |
 | data/processed/bgl_episodes.csv | 102eb527582b38d824128b059cc529f874d5139e94e12bacb3c3918e42f399c9 |
 
-B?n m? hash c?u h?nh kh?p Freeze Manifest K17.
-Hai m? hash d? li?u ???c x?c minh kh?ng thay ??i
-tr??c v? sau khi ??nh gi?.
+Bốn mã hash cấu hình khớp Freeze Manifest K17. Hai mã hash dữ liệu được xác minh
+không thay đổi trước và sau khi đánh giá.
 
-## 5. Giao th?c Zero Data Leakage
+## 5. Giao thức Zero Data Leakage
 
-- Chia d? li?u theo th?i gian.
-- Train ch? ch?a c?a s? b?nh th??ng.
-- Kho?ng ??m t?i thi?u 60 ph?t.
-- Kh?ng giao nhau gi?a Train v? Test trong t?ng fold.
-- Kh?i t?o detector m?i cho m?i fold.
-- Isolation Forest gi? nguy?n q=0.99 v? seed=42.
-- ??nh gi? 7 k?ch b?n v?i t?ng c?ng 13 folds.
+- Chia dữ liệu theo thời gian.
+- Train chỉ chứa cửa sổ bình thường.
+- Khoảng đệm tối thiểu 60 phút theo biên thời gian của splitter.
+- Không giao nhau giữa Train và Test trong từng fold.
+- Khởi tạo detector mới cho mỗi fold.
+- Isolation Forest giữ nguyên q=0.99 và seed=42.
+- Đánh giá 7 kịch bản với tổng cộng 13 folds.
 
-### 5.1. K?t qu? ki?m ??nh ph?n chia d? li?u
+### 5.1. Kết quả kiểm định phân chia dữ liệu
 
-| Scenario | Fold | Train | Gap | Test | Train alerts | Test alerts | Gap sec | Overlap | Result |
+| Scenario | Fold | Train | Gap | Test | Train alerts | Test alerts | Observed gap (s) | Overlap | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | holdout_80_20 | 0 | 48574 | 11 | 12357 | 0 | 155 | 3600 | 0 | PASS |
 | holdout_75_25 | 0 | 45545 | 11 | 15449 | 0 | 218 | 3600 | 0 | PASS |
@@ -96,46 +94,47 @@ tr??c v? sau khi ??nh gi?.
 | rolling_cv | 2 | 24210 | 11 | 9277 | 0 | 151 | 3600 | 0 | PASS |
 | rolling_cv | 3 | 24363 | 11 | 9265 | 0 | 93 | 3600 | 0 | PASS |
 
-## 6. Th?c thi ??nh gi?
+**Lưu ý về gap:** bảng dùng khoảng cách giữa timestamp Test đầu tiên và timestamp Train sạch cuối cùng. Riêng episode, biên khai báo là 40.200 giây (1129546500 - 1129506300), còn khoảng cách quan sát là 40.500 giây (1129546500 - 1129506000); cả hai đều đạt yêu cầu tối thiểu 3.600 giây.
 
-L?nh th?c thi:
+## 6. Thực thi đánh giá
+
+Lệnh thực thi:
 
     python -X utf8 -u src/evaluation/runner.py --config config/experiment.yaml
 
 Runner exit code: 0.
 
-L?n ch?y ??u ti?n g?p UnicodeEncodeError do stdout
-s? d?ng cp1252. Kh?c ph?c b?ng UTF-8 tr?n PowerShell,
-kh?ng thay ??i m? ngu?n v? c?u h?nh.
+Lần chạy đầu tiên gặp UnicodeEncodeError do stdout sử dụng cp1252.
+Khắc phục bằng UTF-8 trên PowerShell, không thay đổi mã nguồn và cấu hình.
 
-## 7. K?t qu? Mean ? Std
+## 7. Kết quả Mean ± Std
 
-?? l?ch chu?n t?ng h?p s? d?ng ddof=0.
-K?ch b?n Holdout c? m?t fold n?n Std b?ng 0.
+Độ lệch chuẩn tổng hợp sử dụng ddof=0.
+Kịch bản Holdout có một fold nên Std bằng 0.
 
 | Scenario | Detector | Folds | Precision | Recall | F1 | Accuracy | MCC |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| expanding_cv | Baseline_ZScore | 4 | 0.1529 ? 0.1101 | 0.0902 ? 0.0979 | 0.0991 ? 0.0969 | 0.9801 ? 0.0077 | 0.1006 ? 0.0944 |
-| expanding_cv | Isolation_Forest | 4 | 0.5673 ? 0.1746 | 0.1079 ? 0.0733 | 0.1768 ? 0.1132 | 0.9842 ? 0.0071 | 0.2363 ? 0.1235 |
-| expanding_cv | Rule_FATAL | 4 | 0.6061 ? 0.0836 | 0.9821 ? 0.0246 | 0.7463 ? 0.0670 | 0.9894 ? 0.0033 | 0.7655 ? 0.0572 |
-| holdout_60_40 | Baseline_ZScore | 1 | 0.0577 ? 0.0000 | 0.0190 ? 0.0000 | 0.0286 ? 0.0000 | 0.9835 ? 0.0000 | 0.0261 ? 0.0000 |
-| holdout_60_40 | Isolation_Forest | 1 | 0.7705 ? 0.0000 | 0.1492 ? 0.0000 | 0.2500 ? 0.0000 | 0.9886 ? 0.0000 | 0.3360 ? 0.0000 |
-| holdout_60_40 | Rule_FATAL | 1 | 0.5543 ? 0.0000 | 0.9714 ? 0.0000 | 0.7059 ? 0.0000 | 0.9897 ? 0.0000 | 0.7298 ? 0.0000 |
-| holdout_70_30 | Baseline_ZScore | 1 | 0.2196 ? 0.0000 | 0.1926 ? 0.0000 | 0.2052 ? 0.0000 | 0.9804 ? 0.0000 | 0.1958 ? 0.0000 |
-| holdout_70_30 | Isolation_Forest | 1 | 0.7931 ? 0.0000 | 0.1885 ? 0.0000 | 0.3046 ? 0.0000 | 0.9887 ? 0.0000 | 0.3834 ? 0.0000 |
-| holdout_70_30 | Rule_FATAL | 1 | 0.5995 ? 0.0000 | 0.9631 ? 0.0000 | 0.7390 ? 0.0000 | 0.9910 ? 0.0000 | 0.7561 ? 0.0000 |
-| holdout_75_25 | Baseline_ZScore | 1 | 0.3583 ? 0.0000 | 0.1972 ? 0.0000 | 0.2544 ? 0.0000 | 0.9837 ? 0.0000 | 0.2582 ? 0.0000 |
-| holdout_75_25 | Isolation_Forest | 1 | 0.8545 ? 0.0000 | 0.2156 ? 0.0000 | 0.3443 ? 0.0000 | 0.9884 ? 0.0000 | 0.4259 ? 0.0000 |
-| holdout_75_25 | Rule_FATAL | 1 | 0.7026 ? 0.0000 | 0.9862 ? 0.0000 | 0.8206 ? 0.0000 | 0.9939 ? 0.0000 | 0.8298 ? 0.0000 |
-| holdout_80_20 | Baseline_ZScore | 1 | 0.3750 ? 0.0000 | 0.1935 ? 0.0000 | 0.2553 ? 0.0000 | 0.9858 ? 0.0000 | 0.2629 ? 0.0000 |
-| holdout_80_20 | Isolation_Forest | 1 | 0.8261 ? 0.0000 | 0.2452 ? 0.0000 | 0.3781 ? 0.0000 | 0.9899 ? 0.0000 | 0.4468 ? 0.0000 |
-| holdout_80_20 | Rule_FATAL | 1 | 0.7078 ? 0.0000 | 1.0000 ? 0.0000 | 0.8289 ? 0.0000 | 0.9948 ? 0.0000 | 0.8391 ? 0.0000 |
-| holdout_episodes_70_30 | Baseline_ZScore | 1 | 0.2033 ? 0.0000 | 0.1678 ? 0.0000 | 0.1839 ? 0.0000 | 0.9809 ? 0.0000 | 0.1751 ? 0.0000 |
-| holdout_episodes_70_30 | Isolation_Forest | 1 | 0.7843 ? 0.0000 | 0.1370 ? 0.0000 | 0.2332 ? 0.0000 | 0.9885 ? 0.0000 | 0.3249 ? 0.0000 |
-| holdout_episodes_70_30 | Rule_FATAL | 1 | 0.5593 ? 0.0000 | 0.9692 ? 0.0000 | 0.7093 ? 0.0000 | 0.9898 ? 0.0000 | 0.7322 ? 0.0000 |
-| rolling_cv | Baseline_ZScore | 4 | 0.2133 ? 0.1090 | 0.1724 ? 0.1454 | 0.1768 ? 0.1416 | 0.9791 ? 0.0068 | 0.1737 ? 0.1362 |
-| rolling_cv | Isolation_Forest | 4 | 0.5465 ? 0.1990 | 0.1274 ? 0.1170 | 0.1963 ? 0.1667 | 0.9845 ? 0.0071 | 0.2459 ? 0.1694 |
-| rolling_cv | Rule_FATAL | 4 | 0.6061 ? 0.0836 | 0.9821 ? 0.0246 | 0.7463 ? 0.0670 | 0.9895 ? 0.0033 | 0.7655 ? 0.0572 |
+| expanding_cv | Baseline_ZScore | 4 | 0.1529 ± 0.1101 | 0.0902 ± 0.0979 | 0.0991 ± 0.0969 | 0.9801 ± 0.0077 | 0.1006 ± 0.0944 |
+| expanding_cv | Isolation_Forest | 4 | 0.5673 ± 0.1746 | 0.1079 ± 0.0733 | 0.1768 ± 0.1132 | 0.9842 ± 0.0071 | 0.2363 ± 0.1235 |
+| expanding_cv | Rule_FATAL | 4 | 0.6061 ± 0.0836 | 0.9821 ± 0.0246 | 0.7463 ± 0.0670 | 0.9894 ± 0.0033 | 0.7655 ± 0.0572 |
+| holdout_60_40 | Baseline_ZScore | 1 | 0.0577 ± 0.0000 | 0.0190 ± 0.0000 | 0.0286 ± 0.0000 | 0.9835 ± 0.0000 | 0.0261 ± 0.0000 |
+| holdout_60_40 | Isolation_Forest | 1 | 0.7705 ± 0.0000 | 0.1492 ± 0.0000 | 0.2500 ± 0.0000 | 0.9886 ± 0.0000 | 0.3360 ± 0.0000 |
+| holdout_60_40 | Rule_FATAL | 1 | 0.5543 ± 0.0000 | 0.9714 ± 0.0000 | 0.7059 ± 0.0000 | 0.9897 ± 0.0000 | 0.7298 ± 0.0000 |
+| holdout_70_30 | Baseline_ZScore | 1 | 0.2196 ± 0.0000 | 0.1926 ± 0.0000 | 0.2052 ± 0.0000 | 0.9804 ± 0.0000 | 0.1958 ± 0.0000 |
+| holdout_70_30 | Isolation_Forest | 1 | 0.7931 ± 0.0000 | 0.1885 ± 0.0000 | 0.3046 ± 0.0000 | 0.9887 ± 0.0000 | 0.3834 ± 0.0000 |
+| holdout_70_30 | Rule_FATAL | 1 | 0.5995 ± 0.0000 | 0.9631 ± 0.0000 | 0.7390 ± 0.0000 | 0.9910 ± 0.0000 | 0.7561 ± 0.0000 |
+| holdout_75_25 | Baseline_ZScore | 1 | 0.3583 ± 0.0000 | 0.1972 ± 0.0000 | 0.2544 ± 0.0000 | 0.9837 ± 0.0000 | 0.2582 ± 0.0000 |
+| holdout_75_25 | Isolation_Forest | 1 | 0.8545 ± 0.0000 | 0.2156 ± 0.0000 | 0.3443 ± 0.0000 | 0.9884 ± 0.0000 | 0.4259 ± 0.0000 |
+| holdout_75_25 | Rule_FATAL | 1 | 0.7026 ± 0.0000 | 0.9862 ± 0.0000 | 0.8206 ± 0.0000 | 0.9939 ± 0.0000 | 0.8298 ± 0.0000 |
+| holdout_80_20 | Baseline_ZScore | 1 | 0.3750 ± 0.0000 | 0.1935 ± 0.0000 | 0.2553 ± 0.0000 | 0.9858 ± 0.0000 | 0.2629 ± 0.0000 |
+| holdout_80_20 | Isolation_Forest | 1 | 0.8261 ± 0.0000 | 0.2452 ± 0.0000 | 0.3781 ± 0.0000 | 0.9899 ± 0.0000 | 0.4468 ± 0.0000 |
+| holdout_80_20 | Rule_FATAL | 1 | 0.7078 ± 0.0000 | 1.0000 ± 0.0000 | 0.8289 ± 0.0000 | 0.9948 ± 0.0000 | 0.8391 ± 0.0000 |
+| holdout_episodes_70_30 | Baseline_ZScore | 1 | 0.2033 ± 0.0000 | 0.1678 ± 0.0000 | 0.1839 ± 0.0000 | 0.9809 ± 0.0000 | 0.1751 ± 0.0000 |
+| holdout_episodes_70_30 | Isolation_Forest | 1 | 0.7843 ± 0.0000 | 0.1370 ± 0.0000 | 0.2332 ± 0.0000 | 0.9885 ± 0.0000 | 0.3249 ± 0.0000 |
+| holdout_episodes_70_30 | Rule_FATAL | 1 | 0.5593 ± 0.0000 | 0.9692 ± 0.0000 | 0.7093 ± 0.0000 | 0.9898 ± 0.0000 | 0.7322 ± 0.0000 |
+| rolling_cv | Baseline_ZScore | 4 | 0.2133 ± 0.1090 | 0.1724 ± 0.1454 | 0.1768 ± 0.1416 | 0.9791 ± 0.0068 | 0.1737 ± 0.1362 |
+| rolling_cv | Isolation_Forest | 4 | 0.5465 ± 0.1990 | 0.1274 ± 0.1170 | 0.1963 ± 0.1667 | 0.9845 ± 0.0071 | 0.2459 ± 0.1694 |
+| rolling_cv | Rule_FATAL | 4 | 0.6061 ± 0.0836 | 0.9821 ± 0.0246 | 0.7463 ± 0.0670 | 0.9895 ± 0.0033 | 0.7655 ± 0.0572 |
 
 ## 8. Confusion Matrix - Holdout 80/20
 
@@ -145,65 +144,80 @@ K?ch b?n Holdout c? m?t fold n?n Std b?ng 0.
 | Baseline_ZScore | 30 | 50 | 125 | 12152 | 0.2553 | 0.2629 |
 | Isolation_Forest | 38 | 8 | 117 | 12194 | 0.3781 | 0.4468 |
 
-## 9. Ph?n t?ch k?t qu?
+## 9. Phân tích kết quả
 
 ### 9.1. Rule_FATAL
 
-??t F1 cao nh?t trong c? 7 k?ch b?n.
-Holdout 80/20 ph?t hi?n ?? 155 c?a s? b?t th??ng,
-v?i Recall b?ng 1.0000.
+Đạt F1 cao nhất trong cả 7 kịch bản. Holdout 80/20 phát hiện đủ
+155 cửa sổ bất thường, với Recall bằng 1.0000.
 
-K?t qu? c?n ???c gi?i th?ch theo ??c th? nh?n BGL
-c? li?n h? ch?t ch? v?i severity FATAL/FAILURE.
-Kh?ng suy r?ng hi?u qu? t??ng ???ng cho m?i ngu?n log.
+Kết quả cần được giải thích theo đặc thù nhãn BGL có liên hệ chặt chẽ
+với severity FATAL/FAILURE. Không suy rộng hiệu quả tương đương cho mọi nguồn log.
 
 ### 9.2. Isolation Forest
 
-Precision cao ? c?c k?ch b?n Holdout nh?ng Recall th?p.
-Holdout 80/20 c? 8 FP v? 117 FN.
+Precision cao ở các kịch bản Holdout nhưng Recall thấp.
+Holdout 80/20 có 8 FP và 117 FN.
 
-K?t qu? ph?n ?nh s? ??nh ??i gi?a h?n ch? b?o nh?m
-v? kh? n?ng ph?t hi?n b?t th??ng v?i q=0.99.
-Kh?ng ?i?u ch?nh ng??ng d?a tr?n k?t qu? Test.
+Kết quả phản ánh sự đánh đổi giữa hạn chế báo nhầm và khả năng phát hiện
+bất thường với q=0.99. Không điều chỉnh ngưỡng dựa trên kết quả Test.
 
 ### 9.3. Baseline_ZScore
 
-F1 th?p nh?t trong c? 7 k?ch b?n.
-??c tr?ng s? l??ng log kh?ng nh?n di?n ??y ?? c?c
-b?t th??ng li?n quan ??n ng? ngh?a v? severity.
+F1 thấp nhất trong cả 7 kịch bản. Đặc trưng số lượng log không nhận diện
+đầy đủ các bất thường liên quan đến ngữ nghĩa và severity trong đánh giá này.
 
 ### 9.4. Cross Validation
 
-Expanding CV v? Rolling CV cho ph?p quan s?t s?
-thay ??i hi?u qu? theo ph?m vi Train c?a t?ng fold.
+Expanding CV và Rolling CV cho phép quan sát sự thay đổi hiệu quả theo
+phạm vi Train của từng fold.
 
-Rule_FATAL c? F1 gi?ng nhau ? hai giao th?c v? s? d?ng
-lu?t c? ??nh; c?c detector h?c t? Train c? th? thay ??i
-d? ?o?n theo ph?m vi d? li?u hu?n luy?n.
+Rule_FATAL có F1 giống nhau ở hai giao thức vì sử dụng luật cố định và
+có cùng TP, FP, FN tương ứng với các fold trong bộ kết quả này; các detector
+học từ Train có thể thay đổi dự đoán theo phạm vi dữ liệu huấn luyện.
 
-## 10. ??i chi?u v?i H7 v? l?ch s? s? d?ng Test
+## 10. Đối chiếu với H7 và lịch sử sử dụng Test
 
-Tr??c th?i ?i?m freeze 25/12/2026, H7 ?? ??nh gi?
-c? 7 k?ch b?n tr?n Test BGL. Vi?c l?a ch?n si?u tham s?
-c?a H7 th?c hi?n tr?n validation t?ch t? Train.
+Trước thời điểm freeze 25/12/2026, H7 đã đánh giá cả 7 kịch bản trên
+Test BGL. Việc lựa chọn siêu tham số của H7 thực hiện trên validation tách từ Train.
 
-C?u h?nh q=0.99 ???c gi? theo quy?t ??nh ng?y 15/12/2026,
-t??ng ?ng IF_default c?a H7.
+Cấu hình q=0.99 được giữ theo quyết định ngày 15/12/2026, tương ứng IF_default
+của H7.
 
-K?t qu? T7 nh?n chung nh?t qu?n v?i xu h??ng H7.
-K?ch b?n episode c? sai kh?c metric nh?, ch?a kh?ng ??nh
-t?ng prediction gi?ng h?t H7.
+Kết quả T7 nhìn chung nhất quán với xu hướng H7. Theo đối chiếu trực tiếp với `reports/h7/if_eval_folds.csv`,
+36/39 detector-fold khớp Train, Test và TP/FP/FN/TN. Ba dòng khác biệt duy nhất
+thuộc `holdout_episodes_70_30/0`: Train sạch 38.132 cửa sổ không đổi;
+Test tăng từ 22.813 (H7) lên 22.814 (T7), số nhãn dương tăng từ 291 lên 292.
 
-Hai CSV c? t?i freeze tag ch?a k?t qu? tr?n quy m?
-Test nh? h?n. Holdout 80/20 tr??c ?? c? 1.227 c?a s? Test,
-trong khi T7 s? d?ng 12.357 c?a s? Test.
+Splitter frozen căn đầu episode xuống biên cửa sổ 300 giây và lấy Test theo
+điều kiện `ts_epoch >= test_start_ts`. B03 tái dựng split và xác nhận mốc
+Test đầu tiên là `1129546500` (2005-10-17T10:55:00+00:00), cửa sổ này
+nằm trong Test và có `y_true=1`. Prediction gốc T7 tại đây:
+Rule_FATAL=1, Baseline_ZScore=0, Isolation_Forest=0.
 
-T7 l? ki?m ch?ng t?i l?p ??c l?p tr?n c?u h?nh ??ng b?ng,
-kh?ng ph?i l?n ??u t?p Test BGL ???c s? d?ng.
+| Detector | Δ Test | Δ TP | Δ FP | Δ FN | Δ TN |
+|---|---:|---:|---:|---:|---:|
+| Rule_FATAL | +1 | +1 | 0 | 0 | 0 |
+| Baseline_ZScore | +1 | 0 | 0 | +1 | 0 |
+| Isolation_Forest | +1 | 0 | 0 | +1 | 0 |
 
-## 11. Ki?m ??nh ??c l?p k?t qu?
+Các delta H7–T7 khớp chính xác đóng góp của cửa sổ tại biên này. Episode 510 bắt đầu tại epoch 1129546582, kết thúc 1129546589,
+được căn xuống 1129546500. Nếu chỉ lọc các cửa sổ có timestamp từ mốc
+raw start 1129546582, dữ liệu frozen cho 22.813 cửa sổ Test và 291 nhãn
+dương, đúng kích thước H7. Đây là đối chiếu membership theo biên,
+không phải chạy lại detector. Không có artifact prediction theo từng timestamp của H7 trong phạm vi
+kiểm tra nên không khẳng định tái dựng chính xác membership lịch sử hay
+root cause ở phiên bản H7 cũ. Không chạy lại T7 hoặc chỉnh cấu hình.
 
-| N?i dung | K?t qu? |
+Hai CSV cũ tại freeze tag chứa kết quả trên quy mô Test nhỏ hơn. Holdout 80/20
+trước đó có 1.227 cửa sổ Test, trong khi T7 sử dụng 12.357 cửa sổ Test.
+
+T7 là kiểm chứng tái lập độc lập trên cấu hình đóng băng, không phải lần đầu
+tập Test BGL được sử dụng.
+
+## 11. Kiểm định độc lập kết quả
+
+| Nội dung | Kết quả |
 |---|---|
 | Scenarios | 7/7 PASS |
 | Frozen folds | 13/13 PASS |
@@ -219,57 +233,87 @@ kh?ng ph?i l?n ??u t?p Test BGL ???c s? d?ng.
 | Mean and Std | 21/21 PASS |
 | Audit exit code | 0 |
 
-C?c metrics ???c ??i so?t l?i tr?c ti?p t? predictions
-v? ground truth, kh?ng g?i h?m t?nh metrics c?a Runner.
+Các metrics được đối soát lại trực tiếp từ predictions và ground truth,
+không gọi hàm tính metrics của Runner.
 
-## 12. T?nh to?n v?n sau ??nh gi?
+### 11.1. Bằng chứng bổ sung B03 (review PR #133)
 
-- HEAD t?i th?i ?i?m ??nh gi? kh?p freeze commit.
-- Kh?ng c? thay ??i n?i dung src/ v? config/.
+Manifest [t7_zero_leakage_manifest.json](t7_zero_leakage_manifest.json)
+ghi nhận freeze SHA, Git blob, hash sáu đầu vào, hash cả ba artifact,
+các biên epoch Train/Gap/Test, min/max timestamp thực tế, số cửa sổ và nhãn dương
+từng phần, overlap giữa tất cả cặp phân vùng, và kết quả so khớp toàn bộ
+prediction cùng confusion matrix theo 39 detector-fold. Hai khái niệm gap được
+ghi riêng: khoảng cách biên chính thức của splitter và khoảng cách timestamp
+quan sát giữa Test đầu tiên và Train sạch cuối cùng.
+
+Bằng chứng reset/fit: kiểm tra tĩnh đúng mã nguồn frozen trong `runner.py`.
+`run_all` gọi `run_scenario` ở chế độ detector mặc định; trong mỗi fold,
+`get_registered_detectors` tạo mới ba detector, sau đó `fit(train_df)`
+trước `predict(test_df)`. Không có trace runtime riêng ghi lại object identity
+từ lần chạy lịch sử; không gán cho kiểm tra tĩnh ý nghĩa như trace runtime.
+Script bổ sung chỉ tái dựng splitter và đối soát kết quả có sẵn,
+không gọi Runner, không huấn luyện và không tạo prediction mới.
+
+## 12. Tính toàn vẹn sau đánh giá
+
+- HEAD tại thời điểm đánh giá khớp freeze commit.
+- Không có thay đổi nội dung src/ và config/.
 - Post-evaluation SHA-256 integrity: 6/6 PASS.
-- Kh?ng thay ??i threshold ho?c si?u tham s?.
+- Không thay đổi threshold hoặc siêu tham số.
 
-## 13. B?ng ch?ng ??u ra
+## 13. Bằng chứng đầu ra
 
-SHA-256 ???c ghi nh?n tr?n byte th?c t? c?a file
-sau l?n ch?y T7 t?i m?y Independent Tester.
+SHA-256 và kích thước trong bảng là của byte gốc lần chạy T7 trên Windows.
+Hai CSV kết quả đã được xác minh: bản CRLF có đúng SHA-256 bên dưới, còn
+bản LF trong Git có hash khác dù nội dung dữ liệu giống nhau. File predictions
+phải khớp nguyên byte gốc, không mở rồi lưu lại qua Excel hoặc chuẩn hóa newline.
 
-| T?p | Bytes | SHA-256 |
-| --- | --- | --- |
+| Tệp | Line ending bản kiểm định | SHA-256 bản kiểm định |
+|---|---|---|
+| evaluation_folds_raw.csv | CRLF | `b6dc9b009b20bbf32b1fa6efd6c909834ef28989ec87b6520417a824d7003355` |
+| evaluation_mean_std_summary.csv | CRLF | `654a381fe2f704d9164e92a459f3ed6be560de1418ab0125083c5b65dbaf1b61` |
+| baseline_predictions.csv | CRLF | `0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258` |
+
+Hash LF của hai CSV trên Git lần lượt:
+
+- `evaluation_folds_raw.csv`: `3074c045ecb869c7512262eabb9b3104f910fe6a0f90578554d42767cff890bb` (5972 bytes).
+- `evaluation_mean_std_summary.csv`: `dba03378c1ed9f718bc536be3078d4b89ae0a86ba9413f5e3eaed4d51ccc6ada` (5559 bytes).
+
+| Tệp | Bytes | SHA-256 |
+|---|---:|---|
 | evaluation_folds_raw.csv | 6012 | b6dc9b009b20bbf32b1fa6efd6c909834ef28989ec87b6520417a824d7003355 |
 | evaluation_mean_std_summary.csv | 5581 | 654a381fe2f704d9164e92a459f3ed6be560de1418ab0125083c5b65dbaf1b61 |
 | baseline_predictions.csv | 26580902 | 0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258 |
 
-File baseline_predictions.csv ???c l?u local theo
-quy ??nh .gitignore c?a repository.
+File baseline_predictions.csv được lưu local theo quy định .gitignore của
+repository; cần bàn giao nguyên gốc qua kênh nội bộ để reviewer kiểm chứng.
 
-## 14. Gi?i h?n nghi?n c?u
+## 14. Giới hạn nghiên cứu
 
-- BGL c? m?t c?n b?ng l?p nghi?m tr?ng.
-- Nh?n BGL c? t??ng quan m?nh v?i severity.
-- C?c t?p Test c? th? tr?ng nhau gi?a c?c k?ch b?n.
-- 504.126 prediction rows kh?ng ph?i s? c?a s? ??c l?p.
-- Ch?a th? kh?ng ??nh hi?u qu? t??ng ???ng tr?n log VNPT NET.
-- Ki?m ch?ng Frozen Model Bundle thu?c T8.
-- Ph?n t?ch c?c v? d? FP/FN ?i?n h?nh thu?c T9.
+- BGL có mất cân bằng lớp nghiêm trọng.
+- Nhãn BGL có tương quan mạnh với severity.
+- Các tập Test có thể trùng nhau giữa các kịch bản.
+- 504.126 prediction rows không phải số cửa sổ độc lập.
+- Chưa thể khẳng định hiệu quả tương đương trên log VNPT NET.
+- Kiểm chứng Frozen Model Bundle thuộc T8.
+- Phân tích các ví dụ FP/FN điển hình thuộc T9.
 
-## 15. K?t lu?n
+## 15. Kết luận
 
-T7 ?? ho?n th?nh ??nh gi? offline theo Evaluation Framework
-ch?nh th?c tr?n to?n b? BGL v? c?u h?nh ??ng b?ng.
+T7 đã hoàn thành đánh giá offline theo Evaluation Framework chính thức trên
+toàn bộ BGL và cấu hình đóng băng.
 
-To?n b? ki?m ??nh k? thu?t v? ki?m tra li?m ch?nh ??u PASS.
-K?t qu? ???c gi? nguy?n ?? ph?c v? nghi?m thu, kh?ng t?i
-?u m? h?nh d?a tr?n Test.
+Toàn bộ kiểm định kỹ thuật và kiểm tra liêm chính đã thực hiện đều PASS.
+Kết quả được giữ nguyên để phục vụ nghiệm thu, không tối ưu mô hình dựa trên Test.
 
-Tr?ng th?i: **TECHNICAL PASS - Ch? reviewer nghi?m thu.**
+Trạng thái: **TECHNICAL PASS - Chờ reviewer nghiệm thu.**
 
-## 16. T?i li?u tham chi?u
+## 16. Tài liệu tham chiếu
 
 - [Issue #55](https://github.com/anhkiet7879/detect-anomaly-network-log/issues/55)
 - [Test Plan](../../docs/test_plan.md)
 - [Evaluation Framework](../../docs/evaluation_framework.md)
 - [BGL Freeze Manifest](../../docs/bgl_freeze_manifest.md)
 - [H7 Summary](../h7/h7_summary.md)
-- [Chi ti?t k?t qu? 39 detector-fold](evaluation_folds_raw.csv)
-- [B?ng t?ng h?p 21 k?t qu?](evaluation_mean_std_summary.csv)
+- [Chi tiết kết quả 39 detector-fold](evaluation_folds_raw.csv)
+- [Bảng tổng hợp 21 kết quả](evaluation_mean_std_summary.csv)
