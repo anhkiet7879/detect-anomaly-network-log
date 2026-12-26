@@ -52,7 +52,7 @@
     {
       "id": 1,
       "title": "Thông tin cảnh báo",
-      "description": "Enter an alert ID or open an alert from P6.",
+      "description": "Mở cảnh báo từ P6 hoặc nhập Alert ID và chọn khoảng UTC của sự kiện. BGL lịch sử nằm ngoài 24 giờ gần nhất.",
       "type": "table",
       "datasource": {
         "type": "grafana-postgresql-datasource",

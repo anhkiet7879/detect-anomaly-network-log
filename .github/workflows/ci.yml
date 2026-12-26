@@ -118,6 +118,11 @@ jobs:
                   if v.get("target") == "/docker-entrypoint-initdb.d/02-p7-grafana-role.sh"
               ]
               assert len(role_hooks) == 1 and role_hooks[0].get("read_only") is True, f"{name}: role hook"
+              metric_hooks = [
+                  v for v in svcs["postgres"].get("volumes", [])
+                  if v.get("target") == "/docker-entrypoint-initdb.d/03-p11-metric-windows.sql"
+              ]
+              assert len(metric_hooks) == 1 and metric_hooks[0].get("read_only") is True, f"{name}: metric hook"
 
               if not expect_api:
                   continue
@@ -253,7 +258,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install Grafana provisioning test dependencies
-        run: python -m pip install pytest PyYAML requests
+        run: python -m pip install pytest PyYAML requests "psycopg[binary]>=3.1,<4"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -380,6 +385,29 @@ jobs:
                           ["python", "-m", "pytest", "-q", "tests/test_grafana_provisioning.py"],
                           env={**env, "P12_COMPOSE_TEST": "1",
                                "P12_TEST_GRAFANA_URL": "http://127.0.0.1:3000"},
+                          check=True,
+                      )
+
+                      # P11 on the isolated CI database: repeat migration, replay, SQL and Grafana.
+                      for _ in range(2):
+                          subprocess.run(
+                              [*base_cmd, "exec", "-T", "postgres", "sh", "-c",
+                               'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" '
+                               '-f /docker-entrypoint-initdb.d/03-p11-metric-windows.sql'],
+                              env=env, check=True,
+                          )
+                      from psycopg.conninfo import make_conninfo
+                      p11_dsn = make_conninfo(
+                          host="127.0.0.1", port=env.get("POSTGRES_PORT", "5432"),
+                          dbname=env.get("POSTGRES_DB", "vnpt_log"),
+                          user=env.get("POSTGRES_USER", "vnpt"),
+                          password=env.get("POSTGRES_PASSWORD", "vnpt_local"),
+                      )
+                      subprocess.run(
+                          ["python", "-m", "pytest", "-q", "tests/test_p11_metric_windows.py",
+                           "tests/test_p11_metric_preview.py"],
+                          env={**env, "P11_COMPOSE_TEST": "1", "P11_TEST_PG_DSN": p11_dsn,
+                               "P11_GRAFANA_TEST": "1", "P11_TEST_GRAFANA_URL": "http://127.0.0.1:3000"},
                           check=True,
                       )
 
