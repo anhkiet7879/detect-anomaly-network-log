@@ -1,0 +1,1655 @@
+{
+  "schema_version": 1,
+  "task": "T7 / PR #133 review evidence",
+  "audit_execution_utc": "2026-12-26T18:37:10.318112+00:00",
+  "freeze_tag": "bgl-freeze-v1.0",
+  "freeze_commit": "ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6",
+  "reviewed_commit": "3ee76c6",
+  "audit_head": "3ee76c69c626e331826447badc5d2aad74af07cb",
+  "branch": "feat/t7-bgl-frozen-evaluation",
+  "method": "read-only splitter reconstruction and independent artifact audit; no detector fit/predict or Official Test rerun",
+  "input_files": {
+    "config/detection.yaml": {
+      "sha256": "09737c1d351f35aa0c400c394f82a0d6722ce7df71977f87b88928b990fa7047",
+      "bytes": 2134,
+      "match": true
+    },
+    "config/experiment.yaml": {
+      "sha256": "629030e5989df85d22185dd9a9b70e4c12ad7d0d2d220013a8cb716e070902af",
+      "bytes": 2979,
+      "match": true
+    },
+    "config/severity_rules.yaml": {
+      "sha256": "b4f24c12088ba3ed945a82d5566111c90cadfd39153cfbf992f0670a795036b9",
+      "bytes": 2450,
+      "match": true
+    },
+    "config/drain3.ini": {
+      "sha256": "d46fed01bc3aea6a052b9bf5ff796aa7e6dab8d9033e70f7f0a90db4d41a0964",
+      "bytes": 1603,
+      "match": true
+    },
+    "data/features/bgl_windows_A.parquet": {
+      "sha256": "07a281ae0e9c0957cc79cb9c18e7dca735a3a554e99fc43bd4545f4af8d7af56",
+      "bytes": 1003874,
+      "match": true
+    },
+    "data/processed/bgl_episodes.csv": {
+      "sha256": "102eb527582b38d824128b059cc529f874d5139e94e12bacb3c3918e42f399c9",
+      "bytes": 73672,
+      "match": true
+    }
+  },
+  "artifact_files": {
+    "evaluation_folds_raw.csv": {
+      "bytes": 6012,
+      "sha256": "b6dc9b009b20bbf32b1fa6efd6c909834ef28989ec87b6520417a824d7003355",
+      "line_endings": "CRLF",
+      "CRLF_count": 40,
+      "LF_only_count": 0,
+      "CR_only_count": 0,
+      "original_windows_sha256": "b6dc9b009b20bbf32b1fa6efd6c909834ef28989ec87b6520417a824d7003355",
+      "original_windows_bytes": 6012,
+      "matches_original_bytes": true
+    },
+    "evaluation_mean_std_summary.csv": {
+      "bytes": 5581,
+      "sha256": "654a381fe2f704d9164e92a459f3ed6be560de1418ab0125083c5b65dbaf1b61",
+      "line_endings": "CRLF",
+      "CRLF_count": 22,
+      "LF_only_count": 0,
+      "CR_only_count": 0,
+      "original_windows_sha256": "654a381fe2f704d9164e92a459f3ed6be560de1418ab0125083c5b65dbaf1b61",
+      "original_windows_bytes": 5581,
+      "matches_original_bytes": true
+    },
+    "baseline_predictions.csv": {
+      "bytes": 26580902,
+      "sha256": "0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258",
+      "line_endings": "CRLF",
+      "CRLF_count": 504127,
+      "LF_only_count": 0,
+      "CR_only_count": 0,
+      "original_windows_sha256": "0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258",
+      "original_windows_bytes": 26580902,
+      "matches_original_bytes": true
+    }
+  },
+  "config_leakage_prevention": {
+    "buffer_gap_mins": 60,
+    "clean_train_only": true,
+    "reset_state": true
+  },
+  "timestamp_hash_encoding": "sorted ts_epoch as little-endian int64 bytes (SHA-256)",
+  "gap_definition": "test_start_ts - train_end_ts, per official splitter; observed first Test timestamp minus last clean Train timestamp additionally reported",
+  "source_integrity": "PASS: git diff against frozen src/config/tests/scripts empty; no untracked files in those paths",
+  "detector_lifecycle": {
+    "evidence_kind": "STATIC_VERIFICATION_OF_EXACT_FROZEN_SOURCE_NOT_RUNTIME_TRACE",
+    "historical_runtime_trace_available": false,
+    "official_test_rerun": false,
+    "fresh_constructor_map": {
+      "Rule_FATAL": "RuleFatalDetector",
+      "Baseline_ZScore": "ZScoreBaselineDetector",
+      "Isolation_Forest": "IsolationForestDetector"
+    },
+    "run_all_default_call_line": 742,
+    "fold_loop_line": 636,
+    "fresh_detectors_line": 669,
+    "fit_train_df_line": 678,
+    "predict_test_df_line": 679,
+    "source_url": "https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/src/evaluation/runner.py#L636-L679",
+    "result": "PASS_STATIC",
+    "runner_git_blob": "ecca7a3f75da4d1341a5dfbbc253c60979533a52",
+    "splitter_git_blob": "952945d03598568be6df047509fb4c64e7bab86e"
+  },
+  "folds": [
+    {
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1132680000.0,
+        "gap_start_exclusive": 1132680000.0,
+        "gap_end_exclusive": 1132683600.0,
+        "test_start_inclusive": 1132683600.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 49473,
+        "positive_windows": 899
+      },
+      "train": {
+        "rows": 48574,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1132680000,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "a93e6abe6f09b27f2da2899c9b80dd41af93235451bb33bd75627739f922b0ec"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1132680300,
+        "max_ts_epoch": 1132683300,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "176bd315c2476690b2854ab1f52a53909df81e7acbf32992d25838c815724738"
+      },
+      "test": {
+        "rows": 12357,
+        "min_ts_epoch": 1132683600,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 155,
+        "sorted_ts_sha256": "2e8e013643c23cbd795d387bc6c3c5e4c597cf8eacd75e196d31b2d06f337653"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 12357,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 30,
+            "FP": 50,
+            "FN": 125,
+            "TN": 12152
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.375,
+            "Recall": 0.1935483870967742,
+            "F1": 0.2553191489361702,
+            "Accuracy": 0.9858379865663187,
+            "MCC": 0.2628974950954708
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 12357,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 38,
+            "FP": 8,
+            "FN": 117,
+            "TN": 12194
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.8260869565217391,
+            "Recall": 0.24516129032258063,
+            "F1": 0.3781094527363184,
+            "Accuracy": 0.989884276118799,
+            "MCC": 0.44683243969947445
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 12357,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 155,
+            "FP": 64,
+            "FN": 0,
+            "TN": 12138
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.7077625570776256,
+            "Recall": 1.0,
+            "F1": 0.8288770053475936,
+            "Accuracy": 0.9948207493728252,
+            "MCC": 0.8390770601582476
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "holdout_75_25",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1131752400.0,
+        "gap_start_exclusive": 1131752400.0,
+        "gap_end_exclusive": 1131756000.0,
+        "test_start_inclusive": 1131756000.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 46381,
+        "positive_windows": 836
+      },
+      "train": {
+        "rows": 45545,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1131752400,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "9d6eff645b66f9f1713b1c14573bf4decdc2a7aaba46bbf3c49f321dc1a512e1"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1131752700,
+        "max_ts_epoch": 1131755700,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "7fdb518e624a77f9d7d56edf48824c6dd518274319b90c7fa3af8962878387ae"
+      },
+      "test": {
+        "rows": 15449,
+        "min_ts_epoch": 1131756000,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 218,
+        "sorted_ts_sha256": "7b2f1e3227f4a8219b4863d0e89e93ae64fee2633fb13ea59aceae04db660990"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 15449,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 43,
+            "FP": 77,
+            "FN": 175,
+            "TN": 15154
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.35833333333333334,
+            "Recall": 0.19724770642201836,
+            "F1": 0.25443786982248523,
+            "Accuracy": 0.9836882646125963,
+            "MCC": 0.2582145681076168
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 15449,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 47,
+            "FP": 8,
+            "FN": 171,
+            "TN": 15223
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.8545454545454545,
+            "Recall": 0.21559633027522937,
+            "F1": 0.3443223443223443,
+            "Accuracy": 0.988413489546249,
+            "MCC": 0.42590956892717075
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 15449,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 215,
+            "FP": 91,
+            "FN": 3,
+            "TN": 15140
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.7026143790849673,
+            "Recall": 0.9862385321100917,
+            "F1": 0.8206106870229007,
+            "Accuracy": 0.9939154637840637,
+            "MCC": 0.8297911138333678
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "holdout_70_30",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1130824800.0,
+        "gap_start_exclusive": 1130824800.0,
+        "gap_end_exclusive": 1130828400.0,
+        "test_start_inclusive": 1130828400.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 43289,
+        "positive_windows": 810
+      },
+      "train": {
+        "rows": 42479,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1130824800,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "1d4dddda3b4ff435782b6aaac4f2dad2477b61162d8d34d90127c609cd87759d"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1130825100,
+        "max_ts_epoch": 1130828100,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "6a9f153c3f6ad3cb351aa59a9b56e4030b014c449d38d6f20faa6505c23992af"
+      },
+      "test": {
+        "rows": 18541,
+        "min_ts_epoch": 1130828400,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 244,
+        "sorted_ts_sha256": "c49cd180b00b5b24a8ee6655ebbe9b9c6f65f62e828a634367753e8e8460c810"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 18541,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 47,
+            "FP": 167,
+            "FN": 197,
+            "TN": 18130
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.21962616822429906,
+            "Recall": 0.19262295081967212,
+            "F1": 0.2052401746724891,
+            "Accuracy": 0.9803678334501915,
+            "MCC": 0.19577549980598885
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 18541,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 46,
+            "FP": 12,
+            "FN": 198,
+            "TN": 18285
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.7931034482758621,
+            "Recall": 0.1885245901639344,
+            "F1": 0.304635761589404,
+            "Accuracy": 0.9886737500674182,
+            "MCC": 0.38338857147920613
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 18541,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 235,
+            "FP": 157,
+            "FN": 9,
+            "TN": 18140
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5994897959183674,
+            "Recall": 0.9631147540983607,
+            "F1": 0.7389937106918238,
+            "Accuracy": 0.9910468691009114,
+            "MCC": 0.7561482073624312
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "holdout_60_40",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1128969600.0,
+        "gap_start_exclusive": 1128969600.0,
+        "gap_end_exclusive": 1128973200.0,
+        "test_start_inclusive": 1128973200.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 37105,
+        "positive_windows": 737
+      },
+      "train": {
+        "rows": 36368,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1128969600,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "588d134fd585399cfc0317dd92541047327d7c914f8f144b0c8be0ede27534a7"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1128969900,
+        "max_ts_epoch": 1128972900,
+        "positive_windows": 2,
+        "sorted_ts_sha256": "cd3622f0290090649d3f14ec926664cfba5331fa07e6ba1e1c2d25ecff99d879"
+      },
+      "test": {
+        "rows": 24725,
+        "min_ts_epoch": 1128973200,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 315,
+        "sorted_ts_sha256": "c67803c1bf90c5a9f4f2d0a0a83cfe101099229c8871b69286d7d0dc0b3b4e1f"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 24725,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 6,
+            "FP": 98,
+            "FN": 309,
+            "TN": 24312
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.057692307692307696,
+            "Recall": 0.01904761904761905,
+            "F1": 0.028639618138424822,
+            "Accuracy": 0.9835389282103134,
+            "MCC": 0.026050231279313035
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 24725,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 47,
+            "FP": 14,
+            "FN": 268,
+            "TN": 24396
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.7704918032786885,
+            "Recall": 0.1492063492063492,
+            "F1": 0.25,
+            "Accuracy": 0.9885945399393327,
+            "MCC": 0.33601386083311086
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 24725,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 306,
+            "FP": 246,
+            "FN": 9,
+            "TN": 24164
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5543478260869565,
+            "Recall": 0.9714285714285714,
+            "F1": 0.7058823529411765,
+            "Accuracy": 0.9896865520728008,
+            "MCC": 0.7297703496936822
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1129506300.0,
+        "gap_start_exclusive": 1129506300.0,
+        "gap_end_exclusive": 1129546500.0,
+        "test_start_inclusive": 1129546500.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 38894,
+        "positive_windows": 762
+      },
+      "train": {
+        "rows": 38132,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1129506000,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d"
+      },
+      "gap": {
+        "rows": 133,
+        "min_ts_epoch": 1129506600,
+        "max_ts_epoch": 1129546200,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "bbca34d43d87cbccc15825142ba3bb30e99d7975f9978771cdb02525190792f8"
+      },
+      "test": {
+        "rows": 22814,
+        "min_ts_epoch": 1129546500,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 292,
+        "sorted_ts_sha256": "c8404d2b9157ed50f22e4b2615d5bc9379555f3a121fbd2b1cd99e6f54dd6131"
+      },
+      "declared_boundary_gap_seconds": 40200.0,
+      "observed_test_min_minus_clean_train_max_seconds": 40500,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 22814,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 49,
+            "FP": 192,
+            "FN": 243,
+            "TN": 22330
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.2033195020746888,
+            "Recall": 0.1678082191780822,
+            "F1": 0.18386491557223264,
+            "Accuracy": 0.9809327605856053,
+            "MCC": 0.1751304933667856
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 22814,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 40,
+            "FP": 11,
+            "FN": 252,
+            "TN": 22511
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.7843137254901961,
+            "Recall": 0.136986301369863,
+            "F1": 0.23323615160349853,
+            "Accuracy": 0.9884719908827913,
+            "MCC": 0.32487852425624947
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 22814,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 283,
+            "FP": 223,
+            "FN": 9,
+            "TN": 22299
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5592885375494071,
+            "Recall": 0.9691780821917808,
+            "F1": 0.7092731829573935,
+            "Accuracy": 0.9898308056456562,
+            "MCC": 0.7322058610094903
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS",
+      "episode_alignment": {
+        "test_start_epoch": 1129546500,
+        "test_start_utc": "2005-10-17T10:55:00+00:00",
+        "aligned_episode_start": 1129546500,
+        "matching_episode_raw_bounds": [
+          {
+            "start": 1129546582,
+            "end": 1129546589,
+            "episode_id": 510
+          }
+        ],
+        "raw_start_filter_counterfactual": {
+          "start_epoch": 1129546582,
+          "test_rows": 22813,
+          "test_positive_windows": 291
+        },
+        "window_is_in_test": true,
+        "y_true": 1,
+        "y_pred": {
+          "Rule_FATAL": 1,
+          "Baseline_ZScore": 0,
+          "Isolation_Forest": 0
+        },
+        "f_sev_FATAL": 53.0,
+        "episodes_no_cross_partition": true,
+        "active_episodes": 730,
+        "episode_partition_counts": {
+          "train": 510,
+          "gap": 0,
+          "test": 220
+        }
+      }
+    },
+    {
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1125259200.0,
+        "gap_start_exclusive": 1125259200.0,
+        "gap_end_exclusive": 1125262800.0,
+        "test_start_inclusive": 1125262800.0,
+        "test_last_observed_inclusive": 1128042000.0
+      },
+      "train_before_cleaning": {
+        "rows": 24737,
+        "positive_windows": 449
+      },
+      "train": {
+        "rows": 24288,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1125259200,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "93944161106cd7c97fb19d6f2075b03dfa024cf573cf3b110c839573245e23cc"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1125259500,
+        "max_ts_epoch": 1125262500,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "4e600e817cb98297bda8af870886051a94b66932f9812b05bbbd5649481e4303"
+      },
+      "test": {
+        "rows": 9265,
+        "min_ts_epoch": 1125262800,
+        "max_ts_epoch": 1128042000,
+        "positive_windows": 248,
+        "sorted_ts_sha256": "80aa112ac06df06231612c1b343c4607e42cd84fcd3eb79c534af11dd189b956"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 1,
+            "FP": 8,
+            "FN": 247,
+            "TN": 9009
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.1111111111111111,
+            "Recall": 0.004032258064516129,
+            "F1": 0.007782101167315175,
+            "Accuracy": 0.9724770642201835,
+            "MCC": 0.016294866789951293
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 9,
+            "FP": 18,
+            "FN": 239,
+            "TN": 8999
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.3333333333333333,
+            "Recall": 0.036290322580645164,
+            "F1": 0.06545454545454546,
+            "Accuracy": 0.9722611980572046,
+            "MCC": 0.10268460538480585
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 245,
+            "FP": 106,
+            "FN": 3,
+            "TN": 8911
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.698005698005698,
+            "Recall": 0.9879032258064516,
+            "F1": 0.8180300500834724,
+            "Accuracy": 0.9882352941176471,
+            "MCC": 0.825244268159218
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "expanding_cv",
+      "fold": 1,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1128042000.0,
+        "gap_start_exclusive": 1128042000.0,
+        "gap_end_exclusive": 1128045600.0,
+        "test_start_inclusive": 1128045600.0,
+        "test_last_observed_inclusive": 1130824800.0
+      },
+      "train_before_cleaning": {
+        "rows": 34013,
+        "positive_windows": 697
+      },
+      "train": {
+        "rows": 33316,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1128042000,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "b89182de00af316e7281f4cd91c1c81df13bf4fe57ca942c03dadc377a2d9952"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1128042300,
+        "max_ts_epoch": 1128045300,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "dee3cf4a1700ca465ac6d6bbb04822a549a0329611e437d6dff64543c1f9580d"
+      },
+      "test": {
+        "rows": 9265,
+        "min_ts_epoch": 1128045600,
+        "max_ts_epoch": 1130824800,
+        "positive_windows": 113,
+        "sorted_ts_sha256": "248cd2dc716937b5a76462f3088fff4f74474240d5faed910b6e1cce05f5f1df"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 0,
+            "FP": 5,
+            "FN": 113,
+            "TN": 9147
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.0,
+            "Recall": 0.0,
+            "F1": 0.0,
+            "Accuracy": 0.9872638963842417,
+            "MCC": -0.0025820266760733955
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 4,
+            "FP": 4,
+            "FN": 109,
+            "TN": 9148
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5,
+            "Recall": 0.035398230088495575,
+            "F1": 0.06611570247933884,
+            "Accuracy": 0.9878035617916892,
+            "MCC": 0.13064807794285802
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 113,
+            "FP": 116,
+            "FN": 0,
+            "TN": 9036
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.49344978165938863,
+            "Recall": 1.0,
+            "F1": 0.6608187134502924,
+            "Accuracy": 0.9874797625472207,
+            "MCC": 0.6979938337437518
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "expanding_cv",
+      "fold": 2,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1130824800.0,
+        "gap_start_exclusive": 1130824800.0,
+        "gap_end_exclusive": 1130828400.0,
+        "test_start_inclusive": 1130828400.0,
+        "test_last_observed_inclusive": 1133607600.0
+      },
+      "train_before_cleaning": {
+        "rows": 43289,
+        "positive_windows": 810
+      },
+      "train": {
+        "rows": 42479,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1130824800,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "1d4dddda3b4ff435782b6aaac4f2dad2477b61162d8d34d90127c609cd87759d"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1130825100,
+        "max_ts_epoch": 1130828100,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "6a9f153c3f6ad3cb351aa59a9b56e4030b014c449d38d6f20faa6505c23992af"
+      },
+      "test": {
+        "rows": 9265,
+        "min_ts_epoch": 1130828400,
+        "max_ts_epoch": 1133607600,
+        "positive_windows": 151,
+        "sorted_ts_sha256": "92cd26f55c630a2d8fa1f470060205938c73509721770051da286139bb9e1e4c"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 36,
+            "FP": 141,
+            "FN": 115,
+            "TN": 8973
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.2033898305084746,
+            "Recall": 0.23841059602649006,
+            "F1": 0.21951219512195122,
+            "Accuracy": 0.972369131138694,
+            "MCC": 0.2062101219406893
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 30,
+            "FP": 7,
+            "FN": 121,
+            "TN": 9107
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.8108108108108109,
+            "Recall": 0.1986754966887417,
+            "F1": 0.3191489361702128,
+            "Accuracy": 0.986184565569347,
+            "MCC": 0.3973291868264959
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 142,
+            "FP": 112,
+            "FN": 9,
+            "TN": 9002
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5590551181102362,
+            "Recall": 0.9403973509933775,
+            "F1": 0.7012345679012346,
+            "Accuracy": 0.9869400971397734,
+            "MCC": 0.7196783083833377
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "expanding_cv",
+      "fold": 3,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1133607600.0,
+        "gap_start_exclusive": 1133607600.0,
+        "gap_end_exclusive": 1133611200.0,
+        "test_start_inclusive": 1133611200.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 52565,
+        "positive_windows": 961
+      },
+      "train": {
+        "rows": 51604,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1133607600,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "43dfb47d026b8114ef3040832ba7343058ea5f914ce56d222eb7b4956b5474d6"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1133607900,
+        "max_ts_epoch": 1133610900,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "8ed583f7225058b270d0bc784e31879f63abb63dec636b9fc42d7c78d123dea3"
+      },
+      "test": {
+        "rows": 9265,
+        "min_ts_epoch": 1133611200,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 93,
+        "sorted_ts_sha256": "fa75d969ff55c473b195db569f8647b972a674eb4f07b0d06bbaa5aed211f27d"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 11,
+            "FP": 26,
+            "FN": 82,
+            "TN": 9146
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.2972972972972973,
+            "Recall": 0.11827956989247312,
+            "F1": 0.16923076923076924,
+            "Accuracy": 0.9883432271991366,
+            "MCC": 0.1824708213768938
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 15,
+            "FP": 9,
+            "FN": 78,
+            "TN": 9163
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.625,
+            "Recall": 0.16129032258064516,
+            "F1": 0.2564102564102564,
+            "Accuracy": 0.9906098219104156,
+            "MCC": 0.314388390496911
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 93,
+            "FP": 45,
+            "FN": 0,
+            "TN": 9127
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.6739130434782609,
+            "Recall": 1.0,
+            "F1": 0.8051948051948052,
+            "Accuracy": 0.9951430113329736,
+            "MCC": 0.8189057740626057
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "rolling_cv",
+      "fold": 0,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1117838400.0,
+        "train_end_inclusive": 1125259200.0,
+        "gap_start_exclusive": 1125259200.0,
+        "gap_end_exclusive": 1125262800.0,
+        "test_start_inclusive": 1125262800.0,
+        "test_last_observed_inclusive": 1128045600.0
+      },
+      "train_before_cleaning": {
+        "rows": 24737,
+        "positive_windows": 449
+      },
+      "train": {
+        "rows": 24288,
+        "min_ts_epoch": 1117838400,
+        "max_ts_epoch": 1125259200,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "93944161106cd7c97fb19d6f2075b03dfa024cf573cf3b110c839573245e23cc"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1125259500,
+        "max_ts_epoch": 1125262500,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "4e600e817cb98297bda8af870886051a94b66932f9812b05bbbd5649481e4303"
+      },
+      "test": {
+        "rows": 9277,
+        "min_ts_epoch": 1125262800,
+        "max_ts_epoch": 1128045600,
+        "positive_windows": 248,
+        "sorted_ts_sha256": "61a08664f8cc419389a2bfe42257d18a4edb987b022de3ff9ce89db7e01b8a69"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 1,
+            "FP": 8,
+            "FN": 247,
+            "TN": 9021
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.1111111111111111,
+            "Recall": 0.004032258064516129,
+            "F1": 0.007782101167315175,
+            "Accuracy": 0.9725126657324566,
+            "MCC": 0.01630125583006925
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 9,
+            "FP": 18,
+            "FN": 239,
+            "TN": 9011
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.3333333333333333,
+            "Recall": 0.036290322580645164,
+            "F1": 0.06545454545454546,
+            "Accuracy": 0.9722970787970249,
+            "MCC": 0.10269418194574298
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 245,
+            "FP": 106,
+            "FN": 3,
+            "TN": 8923
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.698005698005698,
+            "Recall": 0.9879032258064516,
+            "F1": 0.8180300500834724,
+            "Accuracy": 0.9882505120189716,
+            "MCC": 0.8252511399617797
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "rolling_cv",
+      "fold": 1,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1120621200.0,
+        "train_end_inclusive": 1128042000.0,
+        "gap_start_exclusive": 1128042000.0,
+        "gap_end_exclusive": 1128045600.0,
+        "test_start_inclusive": 1128045600.0,
+        "test_last_observed_inclusive": 1130828400.0
+      },
+      "train_before_cleaning": {
+        "rows": 24737,
+        "positive_windows": 512
+      },
+      "train": {
+        "rows": 24225,
+        "min_ts_epoch": 1120621200,
+        "max_ts_epoch": 1128042000,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "e7503288cd5d8da1cae7590d3fd4bc657090f5292b73668c93bb8501e858c58b"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1128042300,
+        "max_ts_epoch": 1128045300,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "dee3cf4a1700ca465ac6d6bbb04822a549a0329611e437d6dff64543c1f9580d"
+      },
+      "test": {
+        "rows": 9277,
+        "min_ts_epoch": 1128045600,
+        "max_ts_epoch": 1130828400,
+        "positive_windows": 113,
+        "sorted_ts_sha256": "0199b9827b6a2b2560e7ed4b4a617bc0c3867c1921c9fe782b5938c89154666d"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 8,
+            "FP": 47,
+            "FN": 105,
+            "TN": 9117
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.14545454545454545,
+            "Recall": 0.07079646017699115,
+            "F1": 0.09523809523809523,
+            "Accuracy": 0.9836153929071898,
+            "MCC": 0.09382955003651973
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 3,
+            "FP": 3,
+            "FN": 110,
+            "TN": 9161
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5,
+            "Recall": 0.02654867256637168,
+            "F1": 0.05042016806722689,
+            "Accuracy": 0.9878193381481082,
+            "MCC": 0.11313504186151271
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 113,
+            "FP": 116,
+            "FN": 0,
+            "TN": 9048
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.49344978165938863,
+            "Recall": 1.0,
+            "F1": 0.6608187134502924,
+            "Accuracy": 0.9874959577449607,
+            "MCC": 0.6979997004953141
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "rolling_cv",
+      "fold": 2,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1123404000.0,
+        "train_end_inclusive": 1130824800.0,
+        "gap_start_exclusive": 1130824800.0,
+        "gap_end_exclusive": 1130828400.0,
+        "test_start_inclusive": 1130828400.0,
+        "test_last_observed_inclusive": 1133611200.0
+      },
+      "train_before_cleaning": {
+        "rows": 24737,
+        "positive_windows": 527
+      },
+      "train": {
+        "rows": 24210,
+        "min_ts_epoch": 1123404000,
+        "max_ts_epoch": 1130824800,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "9d23a2ac41394834fac2c07065ecd482af0111890512297c145063562906af85"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1130825100,
+        "max_ts_epoch": 1130828100,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "6a9f153c3f6ad3cb351aa59a9b56e4030b014c449d38d6f20faa6505c23992af"
+      },
+      "test": {
+        "rows": 9277,
+        "min_ts_epoch": 1130828400,
+        "max_ts_epoch": 1133611200,
+        "positive_windows": 151,
+        "sorted_ts_sha256": "8e38331d6c4502211660dc314cddaf15dd1692e4882bddf01f7f112b70912e67"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 36,
+            "FP": 141,
+            "FN": 115,
+            "TN": 8985
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.2033898305084746,
+            "Recall": 0.23841059602649006,
+            "F1": 0.21951219512195122,
+            "Accuracy": 0.9724048722647407,
+            "MCC": 0.20622855028625883
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 48,
+            "FP": 7,
+            "FN": 103,
+            "TN": 9119
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.8727272727272727,
+            "Recall": 0.31788079470198677,
+            "F1": 0.46601941747572817,
+            "Accuracy": 0.9881427185512558,
+            "MCC": 0.5226968502258432
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9277,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 142,
+            "FP": 112,
+            "FN": 9,
+            "TN": 9014
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.5590551181102362,
+            "Recall": 0.9403973509933775,
+            "F1": 0.7012345679012346,
+            "Accuracy": 0.9869569904063814,
+            "MCC": 0.71968542984464
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    },
+    {
+      "scenario": "rolling_cv",
+      "fold": 3,
+      "partition_boundaries_epoch": {
+        "train_start_inclusive": 1126186800.0,
+        "train_end_inclusive": 1133607600.0,
+        "gap_start_exclusive": 1133607600.0,
+        "gap_end_exclusive": 1133611200.0,
+        "test_start_inclusive": 1133611200.0,
+        "test_last_observed_inclusive": 1136390400.0
+      },
+      "train_before_cleaning": {
+        "rows": 24737,
+        "positive_windows": 374
+      },
+      "train": {
+        "rows": 24363,
+        "min_ts_epoch": 1126186800,
+        "max_ts_epoch": 1133607600,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "e02135c763194386ad21148aef7b7550032b316e96dced12b3880ad84b1c1f88"
+      },
+      "gap": {
+        "rows": 11,
+        "min_ts_epoch": 1133607900,
+        "max_ts_epoch": 1133610900,
+        "positive_windows": 0,
+        "sorted_ts_sha256": "8ed583f7225058b270d0bc784e31879f63abb63dec636b9fc42d7c78d123dea3"
+      },
+      "test": {
+        "rows": 9265,
+        "min_ts_epoch": 1133611200,
+        "max_ts_epoch": 1136390400,
+        "positive_windows": 93,
+        "sorted_ts_sha256": "fa75d969ff55c473b195db569f8647b972a674eb4f07b0d06bbaa5aed211f27d"
+      },
+      "declared_boundary_gap_seconds": 3600.0,
+      "observed_test_min_minus_clean_train_max_seconds": 3600,
+      "pairwise_timestamp_overlap_counts": {
+        "train_gap": 0,
+        "train_test": 0,
+        "gap_test": 0
+      },
+      "clean_train_applied": true,
+      "detector_lifecycle_evidence": "PASS_STATIC; see manifest.detector_lifecycle",
+      "detectors": {
+        "Baseline_ZScore": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 35,
+            "FP": 54,
+            "FN": 58,
+            "TN": 9118
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.39325842696629215,
+            "Recall": 0.3763440860215054,
+            "F1": 0.38461538461538464,
+            "Accuracy": 0.9879114948731786,
+            "MCC": 0.3786074285099569
+          },
+          "result": "PASS"
+        },
+        "Isolation_Forest": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 12,
+            "FP": 13,
+            "FN": 81,
+            "TN": 9159
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.48,
+            "Recall": 0.12903225806451613,
+            "F1": 0.2033898305084746,
+            "Accuracy": 0.9898542903399892,
+            "MCC": 0.2452273442627943
+          },
+          "result": "PASS"
+        },
+        "Rule_FATAL": {
+          "predictions": 9265,
+          "test_keys_and_labels_match": true,
+          "binary_predictions": true,
+          "finite_scores": true,
+          "confusion_matrix": {
+            "TP": 93,
+            "FP": 45,
+            "FN": 0,
+            "TN": 9127
+          },
+          "independently_calculated_metrics": {
+            "Precision": 0.6739130434782609,
+            "Recall": 1.0,
+            "F1": 0.8051948051948052,
+            "Accuracy": 0.9951430113329736,
+            "MCC": 0.8189057740626057
+          },
+          "result": "PASS"
+        }
+      },
+      "result": "PASS"
+    }
+  ],
+  "h7_comparison": {
+    "comparison_source": "reports/h7/if_eval_folds.csv at freeze",
+    "identical_rows": 36,
+    "different_rows": 3,
+    "delta": [
+      {
+        "scenario": "holdout_episodes_70_30",
+        "fold": 0,
+        "detector": "Rule_FATAL",
+        "t7_minus_h7": {
+          "train_size": 0,
+          "test_size": 1,
+          "TP": 1,
+          "FP": 0,
+          "FN": 0,
+          "TN": 0
+        }
+      },
+      {
+        "scenario": "holdout_episodes_70_30",
+        "fold": 0,
+        "detector": "Baseline_ZScore",
+        "t7_minus_h7": {
+          "train_size": 0,
+          "test_size": 1,
+          "TP": 0,
+          "FP": 0,
+          "FN": 1,
+          "TN": 0
+        }
+      },
+      {
+        "scenario": "holdout_episodes_70_30",
+        "fold": 0,
+        "detector": "Isolation_Forest",
+        "t7_minus_h7": {
+          "train_size": 0,
+          "test_size": 1,
+          "TP": 0,
+          "FP": 0,
+          "FN": 1,
+          "TN": 0
+        }
+      }
+    ],
+    "historical_per_window_membership_available": false,
+    "boundary_evidence": {
+      "test_start_epoch": 1129546500,
+      "test_start_utc": "2005-10-17T10:55:00+00:00",
+      "aligned_episode_start": 1129546500,
+      "matching_episode_raw_bounds": [
+        {
+          "start": 1129546582,
+          "end": 1129546589,
+          "episode_id": 510
+        }
+      ],
+      "raw_start_filter_counterfactual": {
+        "start_epoch": 1129546582,
+        "test_rows": 22813,
+        "test_positive_windows": 291
+      },
+      "window_is_in_test": true,
+      "y_true": 1,
+      "y_pred": {
+        "Rule_FATAL": 1,
+        "Baseline_ZScore": 0,
+        "Isolation_Forest": 0
+      },
+      "f_sev_FATAL": 53.0,
+      "episodes_no_cross_partition": true,
+      "active_episodes": 730,
+      "episode_partition_counts": {
+        "train": 510,
+        "gap": 0,
+        "test": 220
+      }
+    }
+  },
+  "checks": {
+    "scenarios": 7,
+    "folds": 13,
+    "detector_fold_groups": 39,
+    "total_prediction_rows": 504126,
+    "metric_values": 195,
+    "summary_mean_std_values": 210,
+    "prediction_rows_match_exact_test_keys_and_labels": true,
+    "unique_prediction_keys": true,
+    "finite_scores": true,
+    "binary_labels_and_predictions": true,
+    "input_hashes_match": 6,
+    "official_test_rerun": false,
+    "result": "PASS"
+  },
+  "handoff": {
+    "prediction_artifact_sha256": "0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258",
+    "status": "READY_FOR_INTERNAL_HANDOFF_NOT_YET_SHARED_BY_THIS_SCRIPT",
+    "git_policy": "Do not commit baseline_predictions.csv."
+  }
+}
