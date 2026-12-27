@@ -1,0 +1,1393 @@
+{
+  "task": "T9 / Issue #58",
+  "freeze_commit": "ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6",
+  "source": {
+    "parsed_file": "data\\processed\\bgl_parsed.csv",
+    "parsed_file_sha256": "72d608e9a9892bc7d776237252316778a94453265cf1b0bde12a6392084fe8dc",
+    "selected_cases_sha256": "a6c8549a720ddef48a60a29c616a9517af5c1b09ef1b2c2ba90d959f0ef32c9d",
+    "window_features_sha256": "07a281ae0e9c0957cc79cb9c18e7dca735a3a554e99fc43bd4545f4af8d7af56",
+    "episodes_sha256": "102eb527582b38d824128b059cc529f874d5139e94e12bacb3c3918e42f399c9"
+  },
+  "checks": {
+    "source_rows": 4747953,
+    "selected_cases": 30,
+    "unique_windows": 25,
+    "extracted_log_rows": 15794,
+    "feature_columns": 20,
+    "feature_parity": "PASS",
+    "selected_case_parity": "PASS",
+    "model_rerun": false,
+    "threshold_adjusted": false
+  },
+  "sample_method": "Distinct label/severity/component/alert-type signatures, prioritizing labelled alerts and normal context, maximum five raw log examples per window.",
+  "raw_artifact": {
+    "filename": "t9_selected_window_logs.csv",
+    "sha256": "2489963d16ddd22097db78ee6784129b9ab7de57fe199a00f9ba945285295600",
+    "stored_outside_git": true
+  },
+  "windows": [
+    {
+      "window_start_epoch": 1125550500,
+      "window_end_exclusive": 1125550800,
+      "case_ids": [
+        "RF-FN-01"
+      ],
+      "n_logs": 2,
+      "ground_truth": 1,
+      "gt_alert_lines": 1,
+      "severity_counts_raw": {
+        "FAILURE": 1,
+        "INFO": 1
+      },
+      "component_counts": {
+        "BGLMASTER": 1,
+        "MMCS": 1
+      },
+      "labelled_alert_types": {
+        "MASABNORM": 1
+      },
+      "overlapping_episode_ids": [
+        309
+      ],
+      "representative_logs": [
+        {
+          "line_no": 3309456,
+          "ts_epoch": 1125550603,
+          "ts_utc": "2005-09-01T04:56:43Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MASABNORM",
+          "message": "mmcs_server exited abnormally due to signal: Segmentation fault"
+        },
+        {
+          "line_no": 3309457,
+          "ts_epoch": 1125550604,
+          "ts_utc": "2005-09-01T04:56:44Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "mmcs_db_server has been started: ./mmcs_db_server --useDatabase BGL --dbproperties serverdb.properties --iolog /bgl/BlueLight/logs/BGL --reconnect-blocks all"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1127108700,
+      "window_end_exclusive": 1127109000,
+      "case_ids": [
+        "RF-FP-01"
+      ],
+      "n_logs": 256,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 256
+      },
+      "component_counts": {
+        "APP": 256
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3389871,
+          "ts_epoch": 1127108709,
+          "ts_utc": "2005-09-19T05:45:09Z",
+          "node": "R40-M1-NC-I:J18-U11",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Error loading /home/spelce1/HPCC_IBM/TomAndJeff/bin/untested_copro/untested_copro.rts: invalid or missing program image, Permission denied"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1127185800,
+      "window_end_exclusive": 1127186100,
+      "case_ids": [
+        "RF-FP-02"
+      ],
+      "n_logs": 32,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 32
+      },
+      "component_counts": {
+        "APP": 32
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3393755,
+          "ts_epoch": 1127185845,
+          "ts_utc": "2005-09-20T03:10:45Z",
+          "node": "R63-M1-N0-I:J18-U11",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: LOGIN chdir(/home/loewe/romio_tests) failed: No such file or directory"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1127244000,
+      "window_end_exclusive": 1127244300,
+      "case_ids": [
+        "ZS-FP-01"
+      ],
+      "n_logs": 2225,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 2224,
+        "SEVERE": 1
+      },
+      "component_counts": {
+        "DISCOVERY": 2225
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3464723,
+          "ts_epoch": 1127244134,
+          "ts_utc": "2005-09-20T19:22:14Z",
+          "node": "R57-M0-S",
+          "component": "DISCOVERY",
+          "severity_raw": "SEVERE",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Expected 10 active FanModules, but found 9 ( Found J300 J301 J302 J303 J304 J305 J306 J307 J308 )."
+        },
+        {
+          "line_no": 3462776,
+          "ts_epoch": 1127244000,
+          "ts_utc": "2005-09-20T19:20:00Z",
+          "node": "UNKNOWN_LOCATION",
+          "component": "DISCOVERY",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Ido chip status changed: FF:F2:9F:15:7E:A2:00:0D:60:EA:81:5D ip=10.7.1.132 v=13 t=1 status=M Tue Sep 20 12:11:49 PDT 2005"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1127485800,
+      "window_end_exclusive": 1127486100,
+      "case_ids": [
+        "RF-FN-02"
+      ],
+      "n_logs": 3,
+      "ground_truth": 1,
+      "gt_alert_lines": 2,
+      "severity_counts_raw": {
+        "FAILURE": 2,
+        "SEVERE": 1
+      },
+      "component_counts": {
+        "MONITOR": 2,
+        "HARDWARE": 1
+      },
+      "labelled_alert_types": {
+        "MONPOW": 1,
+        "MONNULL": 1
+      },
+      "overlapping_episode_ids": [
+        432
+      ],
+      "representative_logs": [
+        {
+          "line_no": 3499654,
+          "ts_epoch": 1127485836,
+          "ts_utc": "2005-09-23T14:30:36Z",
+          "node": "R44-M1-N9",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MONPOW",
+          "message": "monitor caught java.lang.UnsupportedOperationException: power module U68 not present and is stopping"
+        },
+        {
+          "line_no": 3499653,
+          "ts_epoch": 1127485833,
+          "ts_utc": "2005-09-23T14:30:33Z",
+          "node": "R44-M1-N9",
+          "component": "HARDWARE",
+          "severity_raw": "SEVERE",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "NodeCard power module U68 is not accessible"
+        },
+        {
+          "line_no": 3499655,
+          "ts_epoch": 1127485836,
+          "ts_utc": "2005-09-23T14:30:36Z",
+          "node": "R44-M1-N9",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MONNULL",
+          "message": "While inserting monitor info into DB caught java.lang.NullPointerException"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1128189600,
+      "window_end_exclusive": 1128189900,
+      "case_ids": [
+        "ZS-FN-03",
+        "IF-FN-03"
+      ],
+      "n_logs": 175,
+      "ground_truth": 1,
+      "gt_alert_lines": 3,
+      "severity_counts_raw": {
+        "FATAL": 123,
+        "INFO": 52
+      },
+      "component_counts": {
+        "KERNEL": 175
+      },
+      "labelled_alert_types": {
+        "KERNMC": 2,
+        "KERNRTSP": 1
+      },
+      "overlapping_episode_ids": [
+        463
+      ],
+      "representative_logs": [
+        {
+          "line_no": 3532872,
+          "ts_epoch": 1128189743,
+          "ts_utc": "2005-10-01T18:02:23Z",
+          "node": "R04-M0-N3-C:J17-U11",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "KERNMC",
+          "message": "machine check interrupt (bit=0x06): L3 major internal error"
+        },
+        {
+          "line_no": 3532889,
+          "ts_epoch": 1128189745,
+          "ts_utc": "2005-10-01T18:02:25Z",
+          "node": "R04-M0-N3-C:J17-U11",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "instruction address: 0x0001f0b8"
+        },
+        {
+          "line_no": 3533029,
+          "ts_epoch": 1128189779,
+          "ts_utc": "2005-10-01T18:02:59Z",
+          "node": "R04-M0-N3-C:J17-U11",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "KERNRTSP",
+          "message": "rts panic! - stopping execution"
+        },
+        {
+          "line_no": 3532855,
+          "ts_epoch": 1128189741,
+          "ts_utc": "2005-10-01T18:02:21Z",
+          "node": "R56-M0-NA-C:J17-U11",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "1 L3 EDRAM error(s) (dcr 0x0157) detected and corrected"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1128510300,
+      "window_end_exclusive": 1128510600,
+      "case_ids": [
+        "RF-FP-03"
+      ],
+      "n_logs": 1033,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 1024,
+        "INFO": 9
+      },
+      "component_counts": {
+        "APP": 1024,
+        "KERNEL": 9
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3550108,
+          "ts_epoch": 1128510313,
+          "ts_utc": "2005-10-05T11:05:13Z",
+          "node": "R40-M0-N4-I:J18-U11",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Error loading /home/spelce1/HPCC_IBM/Urgent/VNM/64K/vnm.rts: invalid or missing program image, Permission denied"
+        },
+        {
+          "line_no": 3551132,
+          "ts_epoch": 1128510436,
+          "ts_utc": "2005-10-05T11:07:16Z",
+          "node": "R06-M1-N6-C:J15-U01",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "1 torus receiver x+ input pipe error(s) (dcr 0x02ec) detected and corrected"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1129633200,
+      "window_end_exclusive": 1129633500,
+      "case_ids": [
+        "RF-FP-04"
+      ],
+      "n_logs": 1,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 1
+      },
+      "component_counts": {
+        "KERNEL": 1
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3622253,
+          "ts_epoch": 1129633295,
+          "ts_utc": "2005-10-18T11:01:35Z",
+          "node": "-",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Kill job 46514 timed out. Block freed."
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1130052300,
+      "window_end_exclusive": 1130052600,
+      "case_ids": [
+        "ZS-FN-04",
+        "IF-FN-04"
+      ],
+      "n_logs": 78,
+      "ground_truth": 1,
+      "gt_alert_lines": 1,
+      "severity_counts_raw": {
+        "INFO": 53,
+        "FATAL": 25
+      },
+      "component_counts": {
+        "KERNEL": 78
+      },
+      "labelled_alert_types": {
+        "KERNMC": 1
+      },
+      "overlapping_episode_ids": [
+        524
+      ],
+      "representative_logs": [
+        {
+          "line_no": 3641971,
+          "ts_epoch": 1130052572,
+          "ts_utc": "2005-10-23T07:29:32Z",
+          "node": "R20-M0-ND-C:J13-U11",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "KERNMC",
+          "message": "machine check interrupt"
+        },
+        {
+          "line_no": 3641972,
+          "ts_epoch": 1130052572,
+          "ts_utc": "2005-10-23T07:29:32Z",
+          "node": "R20-M0-ND-C:J13-U11",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "instruction address: 0x0014b200"
+        },
+        {
+          "line_no": 3641991,
+          "ts_epoch": 1130052576,
+          "ts_utc": "2005-10-23T07:29:36Z",
+          "node": "R06-M1-N6-C:J15-U01",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "1 torus receiver x+ input pipe error(s) (dcr 0x02ec) detected and corrected"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1130766600,
+      "window_end_exclusive": 1130766900,
+      "case_ids": [
+        "ZS-FP-03"
+      ],
+      "n_logs": 1379,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 1379
+      },
+      "component_counts": {
+        "KERNEL": 1379
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3678282,
+          "ts_epoch": 1130766633,
+          "ts_utc": "2005-10-31T13:50:33Z",
+          "node": "R53-M0-N2-C:J15-U11",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "16 ddr errors(s) detected and corrected on rank 0, symbol 31, bit 7"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1130868000,
+      "window_end_exclusive": 1130868300,
+      "case_ids": [
+        "RF-FN-03"
+      ],
+      "n_logs": 8,
+      "ground_truth": 1,
+      "gt_alert_lines": 1,
+      "severity_counts_raw": {
+        "INFO": 7,
+        "FAILURE": 1
+      },
+      "component_counts": {
+        "MMCS": 5,
+        "BGLMASTER": 3
+      },
+      "labelled_alert_types": {
+        "MASNORM": 1
+      },
+      "overlapping_episode_ids": [
+        554
+      ],
+      "representative_logs": [
+        {
+          "line_no": 3688977,
+          "ts_epoch": 1130868082,
+          "ts_utc": "2005-11-01T18:01:22Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MASNORM",
+          "message": "mmcs_server exited normally with exit code 1"
+        },
+        {
+          "line_no": 3688974,
+          "ts_epoch": 1130868077,
+          "ts_utc": "2005-11-01T18:01:17Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "BGLMaster has been started: ./BGLMaster --consoleip 127.0.0.1 --consoleport 32035 --configfile bglmaster.init --autorestart y"
+        },
+        {
+          "line_no": 3688975,
+          "ts_epoch": 1130868077,
+          "ts_utc": "2005-11-01T18:01:17Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "idoproxydb has been started: $Name: V1R1M2_255_2005 $ Input parameters: -enableflush -loguserinfo db.properties BlueGene1"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1131065400,
+      "window_end_exclusive": 1131065700,
+      "case_ids": [
+        "ZS-FP-04"
+      ],
+      "n_logs": 847,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 847
+      },
+      "component_counts": {
+        "KERNEL": 847
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3876430,
+          "ts_epoch": 1131065400,
+          "ts_utc": "2005-11-04T00:50:00Z",
+          "node": "R31-M1-N6-C:J05-U11",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "2354412 floating point alignment exceptions"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1131128400,
+      "window_end_exclusive": 1131128700,
+      "case_ids": [
+        "RF-FP-05"
+      ],
+      "n_logs": 8,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 8
+      },
+      "component_counts": {
+        "APP": 8
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 3975525,
+          "ts_epoch": 1131128619,
+          "ts_utc": "2005-11-04T18:23:39Z",
+          "node": "R62-M0-NC-I:J18-U11",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Error loading /g/g23/fady/csar/codes/Vicar3d/VICAR3DP_1.2/vicar3dp_1.2: invalid or missing program image, No such file or directory"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1131402900,
+      "window_end_exclusive": 1131403200,
+      "case_ids": [
+        "RF-FN-04",
+        "ZS-FN-01",
+        "IF-FN-01"
+      ],
+      "n_logs": 41,
+      "ground_truth": 1,
+      "gt_alert_lines": 1,
+      "severity_counts_raw": {
+        "ERROR": 27,
+        "FAILURE": 13,
+        "SEVERE": 1
+      },
+      "component_counts": {
+        "MMCS": 27,
+        "MONITOR": 13,
+        "HARDWARE": 1
+      },
+      "labelled_alert_types": {
+        "MONPOW": 1
+      },
+      "overlapping_episode_ids": [
+        565
+      ],
+      "representative_logs": [
+        {
+          "line_no": 4057132,
+          "ts_epoch": 1131403127,
+          "ts_utc": "2005-11-07T22:38:47Z",
+          "node": "R63-M0-L2",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MONPOW",
+          "message": "No power module U58 found found on link card"
+        },
+        {
+          "line_no": 4057124,
+          "ts_epoch": 1131403123,
+          "ts_utc": "2005-11-07T22:38:43Z",
+          "node": "R10-M0-L3",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Link PGOOD error latched on link card"
+        },
+        {
+          "line_no": 4057096,
+          "ts_epoch": 1131402960,
+          "ts_utc": "2005-11-07T22:36:00Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "ERROR",
+          "severity_norm": 3,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "idoproxydb hit ASSERT condition: ASSERT expression=pTargetMgr Source file=idoclientmgr.cpp Source line=353 Function=int IdoClientMgr::TargetClose(const char*)"
+        },
+        {
+          "line_no": 4057123,
+          "ts_epoch": 1131403118,
+          "ts_utc": "2005-11-07T22:38:38Z",
+          "node": "R63-M0-L2",
+          "component": "HARDWARE",
+          "severity_raw": "SEVERE",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "LinkCard power module U58 is not accessible"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1131692400,
+      "window_end_exclusive": 1131692700,
+      "case_ids": [
+        "ZS-FP-05"
+      ],
+      "n_logs": 5120,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 5120
+      },
+      "component_counts": {
+        "KERNEL": 5120
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4174630,
+          "ts_epoch": 1131692580,
+          "ts_utc": "2005-11-11T07:03:00Z",
+          "node": "R63-M0-N3-C:J09-U11",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "508215 floating point alignment exceptions"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1132076700,
+      "window_end_exclusive": 1132077000,
+      "case_ids": [
+        "IF-FP-01"
+      ],
+      "n_logs": 901,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 250,
+        "WARNING": 223,
+        "SEVERE": 214,
+        "ERROR": 214
+      },
+      "component_counts": {
+        "DISCOVERY": 892,
+        "HARDWARE": 9
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4207013,
+          "ts_epoch": 1132076702,
+          "ts_utc": "2005-11-15T17:45:02Z",
+          "node": "R62-M1-N5",
+          "component": "DISCOVERY",
+          "severity_raw": "ERROR",
+          "severity_norm": 3,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Node card status: no ALERTs are active. Clock Mode is Low. Clock Select is Midplane. Phy JTAG Reset is asserted. ASIC JTAG Reset is asserted. Temperature Mask is not active. No temperature error. Temperature Limit Error Latch is clear. PGOOD IS NOT ASSERTED. PGOOD ERROR LATCH IS ACTIVE. MPGOOD IS NOT OK. MPGOOD ERROR LATCH IS ACTIVE. The 2.5 volt rail is OK. The 1.5 volt rail is OK."
+        },
+        {
+          "line_no": 4207010,
+          "ts_epoch": 1132076702,
+          "ts_utc": "2005-11-15T17:45:02Z",
+          "node": "R62-M1-N5",
+          "component": "DISCOVERY",
+          "severity_raw": "SEVERE",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Can not get assembly information for node card"
+        },
+        {
+          "line_no": 4207007,
+          "ts_epoch": 1132076702,
+          "ts_utc": "2005-11-15T17:45:02Z",
+          "node": "R62-M1-N5",
+          "component": "DISCOVERY",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Node card is not fully functional"
+        },
+        {
+          "line_no": 4207057,
+          "ts_epoch": 1132076707,
+          "ts_utc": "2005-11-15T17:45:07Z",
+          "node": "R67-M0",
+          "component": "HARDWARE",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "EndServiceAction is restarting the LinkCards in midplane R67-M0 as part of Service Action 561"
+        },
+        {
+          "line_no": 4207055,
+          "ts_epoch": 1132076707,
+          "ts_utc": "2005-11-15T17:45:07Z",
+          "node": "R53-M1-N3",
+          "component": "DISCOVERY",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Node card VPD check: U01 node in processor card slot J07 do not match. VPD ecid 04D281C25A2FFFFF080D1A2090C3, found 07551051032FFFFF0E0B1B00CCD9"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1132329300,
+      "window_end_exclusive": 1132329600,
+      "case_ids": [
+        "RF-FN-05"
+      ],
+      "n_logs": 301,
+      "ground_truth": 1,
+      "gt_alert_lines": 1,
+      "severity_counts_raw": {
+        "FAILURE": 265,
+        "INFO": 36
+      },
+      "component_counts": {
+        "MONITOR": 265,
+        "KERNEL": 32,
+        "MMCS": 3,
+        "BGLMASTER": 1
+      },
+      "labelled_alert_types": {
+        "MONILL": 1
+      },
+      "overlapping_episode_ids": [
+        604
+      ],
+      "representative_logs": [
+        {
+          "line_no": 4226589,
+          "ts_epoch": 1132329481,
+          "ts_utc": "2005-11-18T15:58:01Z",
+          "node": "R03-M1-N7",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MONILL",
+          "message": "monitor caught java.lang.IllegalStateException: while executing CONTROL Operation caught java.io.EOFException and is stopping"
+        },
+        {
+          "line_no": 4226590,
+          "ts_epoch": 1132329481,
+          "ts_utc": "2005-11-18T15:58:01Z",
+          "node": "R07-M0-N3",
+          "component": "MONITOR",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "monitor caught java.lang.IllegalStateException: while executing I2C Operation caught java.net.SocketException: Broken pipe and is stopping"
+        },
+        {
+          "line_no": 4226557,
+          "ts_epoch": 1132329402,
+          "ts_utc": "2005-11-18T15:56:42Z",
+          "node": "R46-M1-NC-I:J18-U11",
+          "component": "KERNEL",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Received signal 15, code=0, errno=0, address=0x000001b0"
+        },
+        {
+          "line_no": 4226854,
+          "ts_epoch": 1132329584,
+          "ts_utc": "2005-11-18T15:59:44Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "BGLMaster has been started: ./BGLMaster --consoleip 127.0.0.1 --consoleport 32035 --configfile bglmaster.init --autorestart y"
+        },
+        {
+          "line_no": 4226855,
+          "ts_epoch": 1132329584,
+          "ts_utc": "2005-11-18T15:59:44Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "idoproxydb has been started: $Name: V1R1M2_255_2005 $ Input parameters: -enableflush -loguserinfo db.properties BlueGene1"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133223900,
+      "window_end_exclusive": 1133224200,
+      "case_ids": [
+        "IF-FP-02"
+      ],
+      "n_logs": 87,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "WARNING": 39,
+        "ERROR": 31,
+        "SEVERE": 15,
+        "INFO": 2
+      },
+      "component_counts": {
+        "DISCOVERY": 47,
+        "HARDWARE": 24,
+        "MMCS": 16
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4304362,
+          "ts_epoch": 1133223947,
+          "ts_utc": "2005-11-29T00:25:47Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "ERROR",
+          "severity_norm": 3,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Ido packet timeout"
+        },
+        {
+          "line_no": 4304404,
+          "ts_epoch": 1133224139,
+          "ts_utc": "2005-11-29T00:28:59Z",
+          "node": "R43-M1-N6",
+          "component": "DISCOVERY",
+          "severity_raw": "ERROR",
+          "severity_norm": 3,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Node card status: no ALERTs are active. Clock Mode is Low. Clock Select is Midplane. Phy JTAG Reset is asserted. ASIC JTAG Reset is asserted. Temperature Mask is not active. No temperature error. Temperature Limit Error Latch is clear. PGOOD IS NOT ASSERTED. PGOOD ERROR LATCH IS ACTIVE. MPGOOD IS NOT OK. MPGOOD ERROR LATCH IS ACTIVE. The 2.5 volt rail is OK. The 1.5 volt rail is OK."
+        },
+        {
+          "line_no": 4304403,
+          "ts_epoch": 1133224139,
+          "ts_utc": "2005-11-29T00:28:59Z",
+          "node": "R43-M1-N6",
+          "component": "DISCOVERY",
+          "severity_raw": "SEVERE",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Can not get assembly information for node card"
+        },
+        {
+          "line_no": 4304378,
+          "ts_epoch": 1133223956,
+          "ts_utc": "2005-11-29T00:25:56Z",
+          "node": "R43-M1",
+          "component": "HARDWARE",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "PrepareForService is being done on this Midplane (mLctn(R43-M1), mCardSernum(203937503631353900000000594c31304b34333433305444), iWhichCardsToPwrOff(500)) by root"
+        },
+        {
+          "line_no": 4304402,
+          "ts_epoch": 1133224139,
+          "ts_utc": "2005-11-29T00:28:59Z",
+          "node": "R43-M1-N6",
+          "component": "DISCOVERY",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Node card is not fully functional"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133630100,
+      "window_end_exclusive": 1133630400,
+      "case_ids": [
+        "IF-FP-04"
+      ],
+      "n_logs": 7,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "INFO": 7
+      },
+      "component_counts": {
+        "MMCS": 3,
+        "CMCS": 3,
+        "BGLMASTER": 1
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4601958,
+          "ts_epoch": 1133630320,
+          "ts_utc": "2005-12-03T17:18:40Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "BGLMaster has been started: ./BGLMaster --consoleip 127.0.0.1 --consoleport 32035 --configfile bglmaster.init --autorestart y --db2profile /u/bgdb2cli/sqllib/db2profile --dbproperties db.properties"
+        },
+        {
+          "line_no": 4601959,
+          "ts_epoch": 1133630320,
+          "ts_utc": "2005-12-03T17:18:40Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "mmcs_db_server has been started: ./mmcs_db_server --useDatabase BGL --dbproperties db.properties --iolog /bgl/BlueLight/logs/BGL --reconnect-blocks all --shutdown-timeout 120"
+        },
+        {
+          "line_no": 4601962,
+          "ts_epoch": 1133630345,
+          "ts_utc": "2005-12-03T17:19:05Z",
+          "node": "UNKNOWN_LOCATION",
+          "component": "CMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Starting SystemController"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133631600,
+      "window_end_exclusive": 1133631900,
+      "case_ids": [
+        "IF-FP-05"
+      ],
+      "n_logs": 92,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "WARNING": 49,
+        "INFO": 43
+      },
+      "component_counts": {
+        "HARDWARE": 49,
+        "DISCOVERY": 43
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4602197,
+          "ts_epoch": 1133631600,
+          "ts_utc": "2005-12-03T17:40:00Z",
+          "node": "R45-M0-N6",
+          "component": "HARDWARE",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "PrepareForService shutting down Node card(mLctn(R45-M0-N6), mCardSernum(203231503833343000000000594c31304b34323738303952), mLp(FF:F2:9F:16:EA:80:00:0D:60:E9:15:7F), mIp(10.4.0.123), mType(4)) as part of Service Action 653"
+        },
+        {
+          "line_no": 4602204,
+          "ts_epoch": 1133631645,
+          "ts_utc": "2005-12-03T17:40:45Z",
+          "node": "UNKNOWN_LOCATION",
+          "component": "DISCOVERY",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Ido chip status changed: FF:F2:9F:16:BE:02:00:0D:60:E9:41:FD ip=10.2.1.24 v=13 t=4 status=M Sat Dec 03 09:32:46 PST 2005"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133650200,
+      "window_end_exclusive": 1133650500,
+      "case_ids": [
+        "ZS-FN-02"
+      ],
+      "n_logs": 238,
+      "ground_truth": 1,
+      "gt_alert_lines": 236,
+      "severity_counts_raw": {
+        "FATAL": 236,
+        "FAILURE": 1,
+        "INFO": 1
+      },
+      "component_counts": {
+        "APP": 235,
+        "KERNEL": 1,
+        "BGLMASTER": 1,
+        "MMCS": 1
+      },
+      "labelled_alert_types": {
+        "APPSEV": 235,
+        "MASABNORM": 1
+      },
+      "overlapping_episode_ids": [
+        670
+      ],
+      "representative_logs": [
+        {
+          "line_no": 4606935,
+          "ts_epoch": 1133650315,
+          "ts_utc": "2005-12-03T22:51:55Z",
+          "node": "R67-M0-N4-I:J18-U01",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "APPSEV",
+          "message": "ciod: Error reading message prefix on CioStream socket to 172.16.96.116:57284, Link has been severed"
+        },
+        {
+          "line_no": 4606934,
+          "ts_epoch": 1133650314,
+          "ts_utc": "2005-12-03T22:51:54Z",
+          "node": "-",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Kill job 54470 timed out. Block freed."
+        },
+        {
+          "line_no": 4607034,
+          "ts_epoch": 1133650319,
+          "ts_utc": "2005-12-03T22:51:59Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MASABNORM",
+          "message": "ciodb exited abnormally due to signal: Aborted"
+        },
+        {
+          "line_no": 4607039,
+          "ts_epoch": 1133650319,
+          "ts_utc": "2005-12-03T22:51:59Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciodb has been restarted."
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133726700,
+      "window_end_exclusive": 1133727000,
+      "case_ids": [
+        "ZS-FN-05",
+        "IF-FN-05"
+      ],
+      "n_logs": 175,
+      "ground_truth": 1,
+      "gt_alert_lines": 175,
+      "severity_counts_raw": {
+        "FATAL": 175
+      },
+      "component_counts": {
+        "KERNEL": 175
+      },
+      "labelled_alert_types": {
+        "KERNMNTF": 175
+      },
+      "overlapping_episode_ids": [
+        675
+      ],
+      "representative_logs": [
+        {
+          "line_no": 4617645,
+          "ts_epoch": 1133726700,
+          "ts_utc": "2005-12-04T20:05:00Z",
+          "node": "R45-M1-NC-I:J18-U01",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "KERNMNTF",
+          "message": "Lustre mount FAILED : bglio608 : block_id : location"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1133877000,
+      "window_end_exclusive": 1133877300,
+      "case_ids": [
+        "IF-FP-03"
+      ],
+      "n_logs": 1033,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 1016,
+        "WARNING": 17
+      },
+      "component_counts": {
+        "APP": 1016,
+        "HARDWARE": 17
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4625237,
+          "ts_epoch": 1133877021,
+          "ts_utc": "2005-12-06T13:50:21Z",
+          "node": "R00-M1-N8-I:J18-U11",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Error loading /bgl/apps/SWL/functional/linpack-128x512-rel2/xhpl.500: invalid or missing program image, Permission denied"
+        },
+        {
+          "line_no": 4626253,
+          "ts_epoch": 1133877078,
+          "ts_utc": "2005-12-06T13:51:18Z",
+          "node": "R12-M0",
+          "component": "HARDWARE",
+          "severity_raw": "WARNING",
+          "severity_norm": 4,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "PrepareForService is being done on this Midplane (mLctn(R12-M0), mCardSernum(203937503631353900000000594c31304b34323835303046), iWhichCardsToPwrOff(502)) by root"
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1134022500,
+      "window_end_exclusive": 1134022800,
+      "case_ids": [
+        "IF-FN-02"
+      ],
+      "n_logs": 19,
+      "ground_truth": 1,
+      "gt_alert_lines": 17,
+      "severity_counts_raw": {
+        "FATAL": 17,
+        "FAILURE": 1,
+        "INFO": 1
+      },
+      "component_counts": {
+        "APP": 16,
+        "KERNEL": 1,
+        "BGLMASTER": 1,
+        "MMCS": 1
+      },
+      "labelled_alert_types": {
+        "APPSEV": 16,
+        "MASABNORM": 1
+      },
+      "overlapping_episode_ids": [
+        686
+      ],
+      "representative_logs": [
+        {
+          "line_no": 4650707,
+          "ts_epoch": 1134022709,
+          "ts_utc": "2005-12-08T06:18:29Z",
+          "node": "R63-M0-NC-I:J18-U01",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 1,
+          "gt_alert_type": "APPSEV",
+          "message": "ciod: Error reading message prefix on CioStream socket to 172.16.96.116:44683, Link has been severed"
+        },
+        {
+          "line_no": 4650706,
+          "ts_epoch": 1134022709,
+          "ts_utc": "2005-12-08T06:18:29Z",
+          "node": "-",
+          "component": "KERNEL",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "Kill job 57111 timed out. Block freed."
+        },
+        {
+          "line_no": 4650710,
+          "ts_epoch": 1134022710,
+          "ts_utc": "2005-12-08T06:18:30Z",
+          "node": "NULL",
+          "component": "BGLMASTER",
+          "severity_raw": "FAILURE",
+          "severity_norm": 1,
+          "gt_is_alert": 1,
+          "gt_alert_type": "MASABNORM",
+          "message": "ciodb exited abnormally due to signal: Aborted"
+        },
+        {
+          "line_no": 4650724,
+          "ts_epoch": 1134022710,
+          "ts_utc": "2005-12-08T06:18:30Z",
+          "node": "NULL",
+          "component": "MMCS",
+          "severity_raw": "INFO",
+          "severity_norm": 6,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciodb has been restarted."
+        }
+      ],
+      "feature_parity": "PASS"
+    },
+    {
+      "window_start_epoch": 1134160500,
+      "window_end_exclusive": 1134160800,
+      "case_ids": [
+        "ZS-FP-02"
+      ],
+      "n_logs": 1733,
+      "ground_truth": 0,
+      "gt_alert_lines": 0,
+      "severity_counts_raw": {
+        "FATAL": 1733
+      },
+      "component_counts": {
+        "APP": 1733
+      },
+      "labelled_alert_types": {},
+      "overlapping_episode_ids": [],
+      "representative_logs": [
+        {
+          "line_no": 4666076,
+          "ts_epoch": 1134160500,
+          "ts_utc": "2005-12-09T20:35:00Z",
+          "node": "R36-M1-N8-I:J18-U01",
+          "component": "APP",
+          "severity_raw": "FATAL",
+          "severity_norm": 2,
+          "gt_is_alert": 0,
+          "gt_alert_type": "NORMAL",
+          "message": "ciod: Error loading /bgl/apps/SWL/stability/MDCASK/WORK/1332/inferno: invalid or missing program image, Permission denied"
+        }
+      ],
+      "feature_parity": "PASS"
+    }
+  ],
+  "result": "PASS"
+}
