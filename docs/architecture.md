@@ -29,61 +29,71 @@ Hệ thống bao gồm 4 khối chức năng chính:
 
 ```mermaid
 flowchart TD
-    subgraph DataSources["1. TẦNG NGUỒN DỮ LIỆU THÔ"]
-        D1["Log Hệ thống BGL<br/>(BGL.log ~4.7M dòng)"]
-        D2["Log OpenSSH<br/>(SSH.log)"]
-        D3["Metric Viễn thông<br/>(TelecomTS KPI CSV)"]
+    subgraph DataSources["1. TẦNG NGUỒN DỮ LIỆU & ĐIỂM VÀO"]
+        D1["Log Hệ thống BGL (PoC hiện tại)<br/>BGL.log (~4,74M dòng) / CSV chuẩn"]
+        D2["Nguồn mở rộng sau giữa kỳ (PR #101, #128)<br/>OpenSSH (SSH.log) | TelecomTS (KPI CSV)"]
+        CLI["CLI Pipeline<br/>scripts/run_pipeline.py<br/>(fit-bundle / run --strict-config)"]
+        ING["FastAPI POST /ingest<br/>Kiểm tra 409 → JobStore (RAM)<br/>trả 202 QUEUED (BackgroundTasks)"]
     end
 
-    subgraph ParsingLayer["2. TẦNG CHUẨN HÓA & TRÍCH XUẤT"]
-        P1["Parser & Adapter Streaming<br/>(bgl_parser / openssh_parser)"]
+    subgraph ParsingLayer["2. TẦNG CHUẨN HÓA, BUNDLE & ĐẶC TRƯNG"]
+        P1["Parser Streaming BGL<br/>(bgl_parse_v2.py)"]
         Q["File Cách ly<br/>(*_quarantine.txt)"]
         CLS[("Common Log Schema 12 Cột<br/>ts_epoch, source, node, component,<br/>severity_norm, message, ...")]
-        D3M["LogTemplateExtractor (Drain3)<br/>Reset State mỗi fold Train<br/>Khóa cập nhật khi Inference Test"]
-        FE["Bộ trích xuất Cửa sổ 5 Phút<br/>(window_features.py)<br/>Bộ A (Thống kê) + Bộ B (Drain3 Vector)"]
+        BUNDLE[("Frozen Model Bundle<br/>models/bgl (fit-bundle trên Train sạch)<br/>Drain3 state + Z-score + IF + manifest")]
+        D3M["LogTemplateExtractor (Drain3)<br/>Reset State mỗi fold Train<br/>Khóa từ điển khi Inference"]
+        FE["Trích xuất Cửa sổ 5 Phút<br/>(window_features.py)<br/>Bộ A (Thống kê) + Bộ B (Drain3)"]
     end
 
-    subgraph DetectionLayer["3. TẦNG PHÁT HIỆN BẤT THƯỜNG ĐA TẦNG"]
-        DET1["Tầng 1: Luật Nghiệp Vụ<br/>(RuleDetector: FATAL, Mẫu log mới)"]
-        DET2["Tầng 2: Baseline Thống Kê<br/>(ZScoreDetector: Tăng vọt số log 5m)"]
-        DET3["Tầng 3: Machine Learning<br/>(IsolationForestDetector: Đa chiều)"]
+    subgraph DetectionLayer["3. TẦNG PHÁT HIỆN ĐA TẦNG (5 DETECTOR)"]
+        DET1["Tầng 1: Luật Nghiệp Vụ<br/>Rule_FATAL, Rule_NewTemplate,<br/>Rule_RareTemplate"]
+        DET2["Tầng 2: Baseline Thống Kê<br/>Baseline_ZScore (median/MAD,<br/>tăng vọt số log cửa sổ 5m)"]
+        DET3["Tầng 3: Machine Learning<br/>Isolation_Forest (đa chiều,<br/>score_quantile=0.99)"]
     end
 
-    subgraph AlertEngineLayer["4. ALERT ENGINE & GÁN PLAYBOOK"]
-        AF["Alert Factory (alert_factory.py)<br/>Chuẩn hóa Alert Schema 16 trường"]
-        DEDUP["Module Gộp Cảnh Báo Lặp<br/>(dedup.py: Sliding Window Deduplication)"]
-        EVI["Bộ sinh Evidence JSON<br/>(Window context + Top đặc trưng lệch)"]
-        PB["Playbook Dispatcher<br/>(PB-001: Fatal | PB-002: Spike<br/>PB-003: Rare | PB-004: IF Multivar)"]
+    subgraph AlertEngineLayer["4. ALERT ENGINE, DEDUP & ĐIỀU PHỐI GHI"]
+        AF["Alert Factory (alert_factory.py)<br/>Alert Schema 16 trường + Severity"]
+        DEDUP["Deduplication (dedup.py)<br/>Sliding Window 15m + UUIDv5"]
+        EVI["Evidence & PlaybookLoader<br/>Top đặc trưng lệch + PB-001..PB-004"]
+        GATE["Kiểm tra Overlap & Ghi theo tùy chọn<br/>(bgl_pipeline.py / pg_alerts.py)"]
     end
 
-    subgraph StorageObservability["5. LƯU TRỮ, API & TRỰC QUAN HÓA"]
-        LOKI[("Grafana Loki<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, component)")]
-        PG[("PostgreSQL 16<br/>Bảng 'alerts'<br/>Bảng 'log_windows'")]
-        API["FastAPI Backend<br/>/ingest, /alerts, /alerts/{id}"]
-        G1["Grafana Dashboard 1<br/>Tổng quan & Danh sách Cảnh báo"]
-        G2["Grafana Dashboard 2<br/>Chi tiết Sự cố + Evidence + Link Loki"]
-        G3["Grafana Dashboard 3<br/>Tìm kiếm & Khám phá LogQL"]
+    subgraph StorageObservability["5. LƯU TRỮ KÉP, API & TRỰC QUAN HÓA"]
+        PG[("PostgreSQL 16<br/>Bảng 'alerts' & 'log_windows'<br/>(ON CONFLICT DO NOTHING)")]
+        LOKI[("Grafana Loki 2.9.2<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, component)")]
+        API["FastAPI Backend (:8000)<br/>/health, /alerts, /alerts/{id}, /feedback"]
+        G1["Grafana P6 & P7 (:3000)<br/>Tổng quan & Chi tiết Cảnh báo<br/>(SQL role chỉ đọc p7_grafana)"]
+        G3["Grafana P8 & Loki Explore<br/>Tìm kiếm & Khám phá LogQL"]
     end
 
     %% Luồng kết nối
-    D1 & D2 & D3 --> P1
-    P1 -. Dòng lỗi .-> Q
+    D1 --> CLI & ING
+    D2 -.->|"Giai đoạn sau"| CLI
+    CLI -->|"fit-bundle"| BUNDLE
+    CLI -->|"run"| P1
+    ING -->|"run_bgl_pipeline"| P1
+
+    P1 -.->|"Dòng lỗi"| Q
     P1 --> CLS
-    CLS --> D3M
+    BUNDLE -->|"Nạp state & ngưỡng"| D3M & DET1 & DET2 & DET3
+    CLS --> D3M --> FE
     CLS --> FE
-    D3M --> FE
-    CLS -. Push HTTP Stream .-> LOKI
 
     FE --> DET1 & DET2 & DET3
-    DET1 & DET2 & DET3 --> AF
-    AF --> DEDUP --> EVI --> PB
+    FE --> GATE
+    DET1 & DET2 & DET3 --> AF --> DEDUP --> EVI --> GATE
 
-    PB --> PG
-    PB --> API
-    PG --> G1 & G2
-    API --> G2
-    LOKI --> G2 & G3
+    GATE -->|"1. Commit cửa sổ & cảnh báo"| PG
+    GATE -.->|"2. Push log sau commit PG"| LOKI
+
+    PG -->|"SQL chỉ đọc p7_grafana"| G1
+    LOKI -->|"LogQL"| G3
+    G1 -.->|"Drill-down alert_loki_bounds"| G3
+    API -->|"Đọc alerts & ghi feedback"| PG
+    API -->|"Kiểm tra readiness"| LOKI
 ```
+
+> **Ghi chú đồng bộ:** Sơ đồ 5 tầng trên đã được đồng bộ với mã nguồn thực tế tại tag `bgl-freeze-v1.0` (xem thêm [`docs/system_analysis_and_design.md` §3.1](system_analysis_and_design.md)); các nguồn `OpenSSH` và `TelecomTS` (PR `#101`, `#128`) là phần mở rộng sau bảo vệ giữa kỳ.
 
 ---
 
