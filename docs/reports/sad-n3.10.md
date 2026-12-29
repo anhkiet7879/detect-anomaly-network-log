@@ -122,7 +122,7 @@ Bảng 5. Thuật ngữ và từ viết tắt
 | LogQL | Ngôn ngữ truy vấn log trong Loki |
 | Operator Feedback | Trạng thái, nhãn kết luận và ghi chú do kỹ sư cập nhật |
 
-## Chương 2. Phân tích yêu cầu hệ thống 
+## Chương 2. Phân tích yêu cầu hệ thống
 
 ### 2.1. Tác nhân và ca sử dụng
 
@@ -178,7 +178,7 @@ Bảng 8. Yêu cầu phi chức năng
 
 **Chỉ tiêu mô hình.** UTH và mentor VNPT sẽ thống nhất ngưỡng sau khi đối chiếu Baseline trên cùng tập kiểm tra. Ngưỡng kích hoạt detector, phân vị học từ Train và kết quả thử nghiệm không phải KPI nghiệm thu.
 
-### 2.4. Phân rã yêu cầu theo SRS 
+### 2.4. Phân rã yêu cầu theo SRS
 
 Bảng 9. Phân rã yêu cầu theo SRS
 
@@ -196,7 +196,7 @@ Bảng 9. Phân rã yêu cầu theo SRS
 
 KPI nghiệm thu và SLA cần thống nhất với GVHD/mentor. Ngưỡng detector là tham số kỹ thuật, không phải mức F1 hay Recall cam kết. Trạng thái kiểm thử chi tiết thuộc Test Plan.
 
-## Chương 3. Thiết kế kiến trúc tổng thể 
+## Chương 3. Thiết kế kiến trúc tổng thể
 
 ### 3.1. Kiến trúc và đường dữ liệu
 
@@ -493,7 +493,7 @@ Bảng 22. Playbook và alert type
 | `PB-003_new_rare_template.md` | `NEW_TEMPLATE`, `RARE_TEMPLATE_BURST` | — |
 | `PB-004_isolation_forest.md` | `IF_MULTIVARIATE`, `IF_TEMPLATE_DRIFT` tùy đặc trưng | — |
 
-## Chương 5. Thiết kế chi tiết các phân hệ xử lý và thuật toán 
+## Chương 5. Thiết kế chi tiết các phân hệ xử lý và thuật toán
 
 ### 5.1. Parser và tiền xử lý
 
@@ -702,7 +702,7 @@ Bảng 30. Số liệu lịch sử và nguồn bằng chứng
 
 **P2 cục bộ.** `docs/p2-week6.md` dùng 100.000 dòng đầu của `bgl_first20.csv`, 504 cửa sổ, fold 0 của `holdout_80_20`. Train sạch 395, gap 12, Test 89 cửa sổ, trong đó 33 có log và 12 có nhãn dương. NEW_TEMPLATE có TP/FP/FN/TN = 12/1/0/76, F1 = 0,9600. RARE_TEMPLATE_BURST có 0/0/12/77, F1 = 0. Có 56 cửa sổ rỗng góp vào TN và giới hạn dòng có thể cắt cửa sổ cuối. Kết quả này chỉ mô tả mẫu cục bộ.
 
-## Chương 6. Thiết kế giao diện API và trực quan hóa Observability 
+## Chương 6. Thiết kế giao diện API và trực quan hóa Observability
 
 ### 6.1. REST API FastAPI
 
@@ -1021,7 +1021,7 @@ Bảng 46. Biểu mẫu hồ sơ kiểm thử
 
 Nếu lỗi blocking, dừng nghiệm thu hạng mục, lưu bằng chứng và phân loại. Không sửa code/threshold sau mở Test để cải thiện metric. Thay đổi bắt buộc phải được Leader duyệt, xác lập mốc mới và nêu ảnh hưởng tới so sánh.
 
-## Phụ lục. Checklist rà soát và lưu ý kỹ thuật 
+## Phụ lục. Checklist rà soát và lưu ý kỹ thuật
 
 ### A. Hồ sơ bàn giao và xác nhận
 
