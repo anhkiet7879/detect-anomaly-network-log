@@ -68,7 +68,7 @@ Chịu trách nhiệm điều phối thực nghiệm:
 
 ## 4. Hướng dẫn chạy thực nghiệm
 
-> **Điều kiện chạy:** Chỉ **người đánh giá độc lập (Duy Khang)** được phép chạy `src/evaluation/runner.py` **sau khi** đã gắn Git tag đóng băng `bgl-freeze-v1.0` và hoàn tất đối chiếu SHA-256 của cả 4 tệp cấu hình (xem [test_plan.md](test_plan.md) §3.2 và [README.md](../README.md)). Không tự ý chạy lại hoặc chỉnh sửa cấu hình/mã nguồn trong quá trình đánh giá.
+> **Điều kiện chạy:** Chỉ **người đánh giá độc lập (Duy Khang)** được phép chạy `src/evaluation/runner.py` **sau khi** đã gắn Git tag đóng băng `bgl-freeze-v1.0` và hoàn tất đối chiếu SHA-256 của cả 4 tệp cấu hình (xem [test_plan.md](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/test_plan.md) §3.2 và [README.md](../README.md)). Không tự ý chạy lại hoặc chỉnh sửa cấu hình/mã nguồn trong quá trình đánh giá.
 
 Để chạy toàn bộ khung đánh giá đa kịch bản:
 ```bash
