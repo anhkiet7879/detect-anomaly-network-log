@@ -93,7 +93,7 @@ flowchart TD
     API -->|"Kiểm tra readiness"| LOKI
 ```
 
-> **Ghi chú đồng bộ:** Sơ đồ 5 tầng trên đã được đồng bộ với mã nguồn thực tế tại tag `bgl-freeze-v1.0` (xem thêm [`docs/system_analysis_and_design.md` §3.1](system_analysis_and_design.md)); các nguồn `OpenSSH` và `TelecomTS` (PR `#101`, `#128`) là phần mở rộng sau bảo vệ giữa kỳ.
+> **Ghi chú đồng bộ:** Sơ đồ 5 tầng trên đã được đồng bộ với mã nguồn thực tế tại tag `bgl-freeze-v1.0` (xem thêm [`docs/system_analysis_and_design.md` §3.1](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/system_analysis_and_design.md)); các nguồn `OpenSSH` và `TelecomTS` (PR `#101`, `#128`) là phần mở rộng sau bảo vệ giữa kỳ.
 
 ---
 

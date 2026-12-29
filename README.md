@@ -14,6 +14,16 @@
 
 ---
 
+### Tài liệu chính thức N3.10
+
+- [SRS — Đặc tả yêu cầu phần mềm](docs/srs.md)
+- [SAD — Phân tích và thiết kế hệ thống](docs/system_analysis_and_design.md)
+- [Test Plan — Kế hoạch kiểm thử tổng thể](docs/test_plan.md)
+- [Giao thức đánh giá](docs/evaluation_framework.md) và [hồ sơ đóng băng](docs/bgl_freeze_manifest.md).
+- Bản kỹ thuật tại mốc `bgl-freeze-v1.0`: [SAD](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/system_analysis_and_design.md) và [giao thức K16](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/test_plan.md).
+
+---
+
 ### Cấu trúc thư mục dự án
 ```text
 N3.10/
@@ -134,7 +144,7 @@ Dừng mà giữ dữ liệu: `docker compose stop`. Khởi động lại: `dock
    python -m pytest -q
    ```
 
-   **Lưu ý:** `src/evaluation/runner.py` mở tập Test đã khóa và ghi đè `reports/evaluation/*.csv`. Chỉ người đánh giá độc lập (Duy Khang) chạy lệnh này sau khi gắn tag `bgl-freeze-v1.0` theo [kế hoạch kiểm thử](docs/test_plan.md).
+   **Lưu ý:** `src/evaluation/runner.py` mở tập Test đã khóa và ghi đè `reports/evaluation/*.csv`. Chỉ người đánh giá độc lập (Duy Khang) chạy lệnh này sau khi gắn tag `bgl-freeze-v1.0` theo [giao thức K16 tại mốc freeze](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/test_plan.md).
 
 ---
 

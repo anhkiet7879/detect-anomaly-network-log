@@ -102,7 +102,7 @@ collected 921 items
   - **PR `#101`** (`feat/p10-openssh-auth-failure` — OpenSSH).
   - **PR `#128`** (`feat/p11-telecomts-vnpt-dashboard` — TelecomTS / VNPT).
 - **Hủy/chuyển hướng:**
-  - **Draft PR `#127`** (`feat/t7-independent-test-evaluation` trên script MVP cũ) — Duy Khang tạo nhánh mới từ tag `bgl-freeze-v1.0` theo [test_plan.md](test_plan.md).
+  - **Draft PR `#127`** (`feat/t7-independent-test-evaluation` trên script MVP cũ) — Duy Khang tạo nhánh mới từ tag `bgl-freeze-v1.0` theo [test_plan.md](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/test_plan.md).
 
 ---
 

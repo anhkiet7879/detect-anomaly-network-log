@@ -19,9 +19,9 @@
 
 Đặc tả yêu cầu, dữ liệu và baseline phát hiện bất thường.
 
-[SRS](srs-n3.10.md) | [SAD](sad-n3.10.md) | [Test Plan](test-plan-n3.10.md)
+[SRS](srs.md) | [SAD](system_analysis_and_design.md) | [Test Plan](test_plan.md)
 
-**Tài liệu kỹ thuật đối chiếu:** [Thiết kế kỹ thuật chuẩn](../system_analysis_and_design.md) | [Giao thức đánh giá](../evaluation_framework.md) | [Test Plan K16](../test_plan.md) | [Freeze manifest K17](../bgl_freeze_manifest.md).
+**Tài liệu kỹ thuật đối chiếu:** [SAD tại mốc freeze](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/system_analysis_and_design.md) | [Giao thức đánh giá](evaluation_framework.md) | [Test Plan K16 tại mốc freeze](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/test_plan.md) | [Freeze manifest K17](bgl_freeze_manifest.md).
 
 > Bản Markdown chuyển từ tệp Word `SRS_N3_10(1).docx` do nhóm chốt. Nội dung và trạng thái nghiệm thu giữ theo tài liệu gốc; không thay thế các hợp đồng kỹ thuật chuẩn tại `docs/`. Chỉ điều chỉnh định dạng đọc trên GitHub, mục lục và liên kết, không công bố MSSV hoặc trang bìa in.
 
