@@ -1,0 +1,133 @@
+{
+  "task": "T9 / Issue #58",
+  "freeze_tag": "bgl-freeze-v1.0",
+  "freeze_commit": "ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6",
+  "source": "Merged T7 prediction artifact",
+  "method": {
+    "scope": "All seven T7 scenarios",
+    "deduplication_key": [
+      "detector",
+      "error_type",
+      "ts_epoch"
+    ],
+    "selection": "Deterministic severity-stratified purposive sampling",
+    "profile_allocation": "One per profile when possible, then size/(allocated+1)",
+    "fp_selection": "Evenly spaced ranks by log volume, then timestamp",
+    "fn_selection": "Distinct alert-type combinations by frequency, median log volume",
+    "scenario_priority": [
+      "holdout_80_20",
+      "holdout_episodes_70_30",
+      "holdout_75_25",
+      "holdout_70_30",
+      "holdout_60_40",
+      "expanding_cv",
+      "rolling_cv"
+    ],
+    "score_used_for_ranking": false,
+    "statistically_representative_sample": false,
+    "model_rerun": false,
+    "threshold_adjusted": false
+  },
+  "input_sha256": {
+    "reports\\evaluation\\baseline_predictions.csv": "0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258",
+    "data\\features\\bgl_windows_A.parquet": "07a281ae0e9c0957cc79cb9c18e7dca735a3a554e99fc43bd4545f4af8d7af56",
+    "data\\processed\\bgl_episodes.csv": "102eb527582b38d824128b059cc529f874d5139e94e12bacb3c3918e42f399c9"
+  },
+  "groups": [
+    {
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "available_unique_windows": 379,
+      "selected_windows": 5,
+      "available_profiles": {
+        "FATAL_ONLY": 379
+      },
+      "selected_profiles": {
+        "FATAL_ONLY": 5
+      }
+    },
+    {
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "available_unique_windows": 12,
+      "selected_windows": 5,
+      "available_profiles": {
+        "FAILURE_ONLY": 12
+      },
+      "selected_profiles": {
+        "FAILURE_ONLY": 5
+      }
+    },
+    {
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "available_unique_windows": 250,
+      "selected_windows": 5,
+      "available_profiles": {
+        "OTHER_NONEMPTY": 189,
+        "FATAL_ONLY": 56,
+        "ERROR_OR_SEVERE": 5
+      },
+      "selected_profiles": {
+        "OTHER_NONEMPTY": 3,
+        "FATAL_ONLY": 1,
+        "ERROR_OR_SEVERE": 1
+      }
+    },
+    {
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "available_unique_windows": 598,
+      "selected_windows": 5,
+      "available_profiles": {
+        "FATAL_ONLY": 570,
+        "FATAL_AND_FAILURE": 16,
+        "FAILURE_ONLY": 12
+      },
+      "selected_profiles": {
+        "FATAL_ONLY": 3,
+        "FATAL_AND_FAILURE": 1,
+        "FAILURE_ONLY": 1
+      }
+    },
+    {
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "available_unique_windows": 47,
+      "selected_windows": 5,
+      "available_profiles": {
+        "ERROR_OR_SEVERE": 25,
+        "FATAL_ONLY": 20,
+        "OTHER_NONEMPTY": 1,
+        "WARNING_WITHOUT_HIGH_SEVERITY": 1
+      },
+      "selected_profiles": {
+        "ERROR_OR_SEVERE": 2,
+        "FATAL_ONLY": 1,
+        "OTHER_NONEMPTY": 1,
+        "WARNING_WITHOUT_HIGH_SEVERITY": 1
+      }
+    },
+    {
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "available_unique_windows": 568,
+      "selected_windows": 5,
+      "available_profiles": {
+        "FATAL_ONLY": 549,
+        "FAILURE_ONLY": 12,
+        "FATAL_AND_FAILURE": 7
+      },
+      "selected_profiles": {
+        "FATAL_ONLY": 3,
+        "FAILURE_ONLY": 1,
+        "FATAL_AND_FAILURE": 1
+      }
+    }
+  ],
+  "selected_cases": 30,
+  "artifact_sha256": {
+    "t9_selected_cases.csv": "a6c8549a720ddef48a60a29c616a9517af5c1b09ef1b2c2ba90d959f0ef32c9d"
+  },
+  "selection_result": "PASS"
+}
