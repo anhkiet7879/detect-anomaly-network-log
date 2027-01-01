@@ -6,7 +6,6 @@ import math
 import os
 from pathlib import Path
 import subprocess
-import sys
 import unittest
 from uuid import uuid4
 
@@ -15,7 +14,10 @@ from src.storage.metric_windows import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+INIT = ROOT / "database/init.sql"
 MIGRATION = ROOT / "database/p11-metric-windows.sql"
+PREFLIGHT = ROOT / "database/p11-grafana-preflight.sql"
+P6_DASHBOARD = ROOT / "config/grafana/dashboards/p6-sample-alerts.json"
 START = 1735689600  # 2025-01-01T00:00:00Z; synthetic, not VNPT data.
 
 
@@ -142,8 +144,11 @@ class TestMetricPostgres(unittest.TestCase):
             owner.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(database))
             try:
                 with psycopg.connect(dsn, autocommit=True) as conn:
-                    conn.execute("CREATE TABLE public.log_windows (source text)")
-                    conn.execute(MIGRATION.read_text(encoding="utf-8"))
+                    conn.execute(INIT.read_text(encoding="utf-8"))
+                    conn.execute("GRANT USAGE ON SCHEMA public TO p7_grafana")
+                    conn.execute("GRANT SELECT ON public.alerts TO p7_grafana")
+                    result = self.run_migration(dsn)
+                    self.assertEqual(result.returncode, 0, result.stderr)
                     rows = aggregate_metric_windows([
                         sample(source="p11-synthetic", series_key="synthetic-migration", unit="test-unit"),
                     ])
@@ -152,22 +157,35 @@ class TestMetricPostgres(unittest.TestCase):
             finally:
                 owner.execute(sql.SQL("DROP DATABASE {}").format(database))
 
-    def run_migration(self, dsn):
-        # A separate process runs the whole SQL file with its own transaction.
-        # On error it exits nonzero and closing its connection rolls back the migration.
-        command = """
-import os
-from pathlib import Path
-import sys
-import psycopg
+    def run_psql(self, dsn, script, *options):
+        from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
-    conn.execute(Path(sys.argv[1]).read_text(encoding="utf-8"))
-"""
+        params = conninfo_to_dict(dsn)
+        env = {**os.environ, "PGCLIENTENCODING": "UTF8"}
+        if "password" in params:
+            env["PGPASSWORD"] = params.pop("password")
         return subprocess.run(
-            [sys.executable, "-B", "-c", command, str(MIGRATION)],
-            env={**os.environ, "P11_TEST_PG_DSN": dsn}, capture_output=True, text=True, check=False,
+            ["psql", "-XwAtq", "-v", "ON_ERROR_STOP=1", "--dbname", make_conninfo(**params),
+             *options, "--file", str(script)],
+            env=env, capture_output=True, encoding="utf-8", timeout=30, check=False,
         )
+
+    def run_migration(self, dsn):
+        return self.run_psql(dsn, MIGRATION)
+
+    def run_preflight(self, dsn):
+        from psycopg.conninfo import make_conninfo
+
+        grafana_dsn = make_conninfo(
+            dsn, user="p7_grafana", password=os.environ["P7_GRAFANA_DB_PASSWORD"],
+        )
+        dashboard = json.dumps(json.loads(P6_DASHBOARD.read_text(encoding="utf-8")), separators=(",", ":"))
+        return self.run_psql(grafana_dsn, PREFLIGHT, f"--set=p6_dashboard={dashboard}")
+
+    def assert_schema_drift(self, result, reason):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("P11 schema drift", result.stderr)
+        self.assertIn(reason, result.stderr)
 
     def test_migration_rejects_writer_incompatible_drift_without_changing_rows(self):
         for ddl, reason in (
@@ -181,20 +199,60 @@ with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
         ):
             with self.subTest(ddl=ddl), self.migration_database() as (conn, dsn):
                 conn.execute(ddl)
+                self.assert_schema_drift(self.run_preflight(dsn), reason)
                 # A failed migration must also roll back recreation of the validator.
                 conn.execute("DROP FUNCTION public.p11_assert_metric_windows_schema()")
                 rows = "SELECT to_jsonb(m) FROM public.metric_windows m"
                 before = conn.execute(rows).fetchall()
                 self.assertEqual(len(before), 1)
-                result = self.run_migration(dsn)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("P11 schema drift", result.stderr)
-                self.assertIn(reason, result.stderr)
+                self.assert_schema_drift(self.run_migration(dsn), reason)
                 self.assertEqual(conn.execute(rows).fetchall(), before)
                 self.assertEqual(
                     conn.execute("SELECT to_regprocedure('public.p11_assert_metric_windows_schema()')").fetchone(),
                     (None,),
                 )
+
+    def test_migration_and_preflight_reject_foreign_keys_and_preserve_schema(self):
+        for validated in (True, False):
+            with self.subTest(validated=validated), self.migration_database() as (conn, dsn):
+                conn.execute("CREATE TABLE public.synthetic_sources (source varchar(20) PRIMARY KEY)")
+                conn.execute("INSERT INTO public.synthetic_sources SELECT DISTINCT source FROM public.metric_windows")
+                not_valid = "" if validated else " NOT VALID"
+                conn.execute(
+                    "ALTER TABLE public.metric_windows ADD CONSTRAINT synthetic_source_fk "
+                    "FOREIGN KEY (source) REFERENCES public.synthetic_sources (source)" + not_valid
+                )
+                # A successful CREATE OR REPLACE would reset the function's cost.
+                conn.execute("ALTER FUNCTION public.p11_assert_metric_windows_schema() COST 127")
+                cost = """
+                    SELECT procost FROM pg_proc
+                    WHERE oid = 'public.p11_assert_metric_windows_schema()'::regprocedure
+                """
+                foreign_key = """
+                    SELECT oid, convalidated, pg_get_constraintdef(oid)
+                    FROM pg_constraint WHERE conrelid = 'public.metric_windows'::regclass AND contype = 'f'
+                """
+                rows = "SELECT to_jsonb(m) FROM public.metric_windows m"
+                before = conn.execute(rows).fetchall()
+                fk_before = conn.execute(foreign_key).fetchone()
+                self.assertEqual(fk_before[1], validated)
+
+                for command, run in (("migration", self.run_migration), ("preflight", self.run_preflight)):
+                    with self.subTest(command=command):
+                        self.assert_schema_drift(run(dsn), "unexpected foreign key")
+
+                self.assertEqual(conn.execute(rows).fetchall(), before)
+                self.assertEqual(conn.execute(foreign_key).fetchone(), fk_before)
+                self.assertEqual(conn.execute(cost).fetchone(), (127,))
+
+    def test_fresh_migration_and_preflight_with_valid_kpi(self):
+        with self.migration_database() as (conn, dsn):
+            result = self.run_preflight(dsn)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("P11 Grafana preflight PASS", result.stdout)
+            windows = aggregate_metric_windows([sample(source="p11-synthetic", series_key="after-preflight")])
+            self.assertEqual(persist_metric_windows(conn, windows), (1, 0))
+            self.assertEqual(conn.execute("SELECT count(*) FROM public.metric_windows").fetchone(), (2,))
 
     def test_migration_repeats_with_regular_index_and_preserves_rows(self):
         with self.migration_database() as (conn, dsn):
@@ -205,6 +263,9 @@ with psycopg.connect(os.environ["P11_TEST_PG_DSN"], autocommit=True) as conn:
                 result = self.run_migration(dsn)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(conn.execute(rows).fetchall(), before)
+            result = self.run_preflight(dsn)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("P11 Grafana preflight PASS", result.stdout)
 
     def test_schema_assertion_rejects_drift(self):
         import psycopg

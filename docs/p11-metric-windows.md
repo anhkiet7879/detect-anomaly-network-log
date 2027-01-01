@@ -116,13 +116,19 @@ docker compose @compose up -d --wait
 
 Role `p7_grafana` được SELECT metric_windows và chỉ cột source trong
 log_windows để hỗ trợ lựa chọn nguồn. Migration kiểm tra danh sách cột, kiểu,
-nullability, khóa chính và các CHECK của `metric_windows`. Schema lệch làm
-transaction rollback và cần kiểm tra thủ công. Migration giữ nguyên bảng cùng
-dữ liệu hiện có. Nếu cần quay lui sau provision, phục hồi JSON/Compose cũ và
+nullability, cột generated, khóa chính, các CHECK và unique index của
+`metric_windows`. Cùng một validator trong migration và preflight từ chối
+mọi khóa ngoại trên bảng này, kể cả `FOREIGN KEY NOT VALID`, vì khóa ngoại
+chưa validate vẫn áp dụng cho dữ liệu ghi mới. Khi phát hiện schema lệch,
+migration rollback, giữ nguyên bảng, ràng buộc và dữ liệu để kiểm tra thủ công.
+Nếu cần quay lui sau provision, phục hồi JSON/Compose cũ và
 giữ `metric_windows` cùng backup. Chỉ thu hồi grant hoặc xóa bảng khi có duyệt
 và đã xuất dữ liệu. Dùng luồng Compose có dependency preflight để provision.
 
 ## Dashboard
+
+Sau tích hợp, P6 có 9 panel, gồm tám panel cảnh báo và bảng KPI của P11.
+P7 có 4 panel và P8 có 1 panel. Xem [cấu hình provisioning P6–P8](p12-grafana-provisioning.md).
 
 P6: source lấy union từ alerts, log_windows và metric_windows, kể cả nguồn chưa
 có alert. Tám panel cảnh báo giữ nguyên truy vấn và filter severity. Panel 9
@@ -141,8 +147,11 @@ python -m pytest -q tests/test_p11_metric_windows.py tests/test_p11_metric_previ
 ```
 
 Chỉ sau khi xác minh DB cô lập đã áp migration, cấu hình
-`P11_COMPOSE_TEST=1` và `P11_TEST_PG_DSN` là DSN owner của stack nghiệm thu;
-test PostgreSQL rollback mọi fixture. Để chạy test Grafana API, bật thêm
+`P11_COMPOSE_TEST=1`, đặt `P11_TEST_PG_DSN` là DSN owner và
+`P7_GRAFANA_DB_PASSWORD` là mật khẩu role của stack nghiệm thu. Đặt `psql`
+trong `PATH` để test chạy migration và preflight bằng đúng SQL được triển khai.
+Test PostgreSQL dùng database tạm hoặc transaction rollback cho fixture.
+Để chạy test Grafana API, bật thêm
 `P11_GRAFANA_TEST=1` và đặt `P11_TEST_GRAFANA_URL` cùng project đã xác minh.
 Export biến `GRAFANA_ADMIN_USER`/`GRAFANA_ADMIN_PASSWORD` cho Python; Compose
 đọc .env nhưng Python không tự đọc file đó. Không đặt DSN demo hoặc ghi mật

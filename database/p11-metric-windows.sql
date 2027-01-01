@@ -93,6 +93,13 @@ BEGIN
         RAISE EXCEPTION 'P11 schema drift: public.metric_windows primary key or check constraints differ';
     END IF;
 
+    -- A NOT VALID foreign key still constrains new writes.
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conrelid = target AND contype = 'f'
+    ) THEN
+        RAISE EXCEPTION 'P11 schema drift: unexpected foreign key on public.metric_windows';
+    END IF;
+
     -- Unique constraints and standalone unique indexes can impose a second key
     -- on the writer. Ordinary lookup indexes do not constrain inserts.
     IF EXISTS (
