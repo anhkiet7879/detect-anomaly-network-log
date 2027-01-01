@@ -240,7 +240,8 @@ jobs:
           python-version: "3.11"
 
       - name: Install Grafana provisioning test dependencies
-        run: python -m pip install pytest PyYAML requests "psycopg[binary]>=3.1,<4"
+        # Importing P11 storage also loads the PostgreSQL alert storage package.
+        run: python -m pip install pytest PyYAML requests "pandas>=2.0,<4" "psycopg[binary]>=3.1,<4"
 
       - uses: docker/setup-buildx-action@v3
 
