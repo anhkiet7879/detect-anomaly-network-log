@@ -30,7 +30,7 @@
     {
       "id": 1,
       "title": "Kết quả tìm kiếm",
-      "description": "Tối đa 500 dòng mới nhất trong khoảng UTC đã chọn. Với BGL lịch sử, đặt khoảng thời gian theo ngày xảy ra sự kiện.",
+      "description": "Tối đa 500 dòng Loki mới nhất trong khoảng UTC đã chọn. KPI đo lường trong PostgreSQL được xem tại P6, không tự xuất hiện dưới dạng log. Với BGL lịch sử, đặt khoảng thời gian theo ngày xảy ra sự kiện.",
       "type": "logs",
       "datasource": {
         "type": "loki",

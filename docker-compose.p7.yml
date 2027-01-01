@@ -16,6 +16,10 @@ services:
     ports: !override
       - "127.0.0.1:33100:3100"
 
+  grafana-preflight:
+    environment:
+      PGDATABASE: vnpt_log_p7
+
   grafana:
     environment:
       POSTGRES_DB: vnpt_log_p7

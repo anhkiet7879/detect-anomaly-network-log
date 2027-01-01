@@ -47,11 +47,16 @@ def test_dashboard_keeps_utc_filters_and_table_drilldown():
     dashboard = json.loads(DASHBOARD.read_text(encoding="utf-8"))
     assert dashboard["uid"] == "p6-sample-alerts"
     assert dashboard["timezone"] == "utc"
-    assert len(dashboard["panels"]) == 8
+    assert len(dashboard["panels"]) == 9
     assert [variable["allValue"] for variable in dashboard["templating"]["list"]] == ["NULL", "NULL"]
     for panel in dashboard["panels"]:
         target = panel["targets"][0]
         assert panel["datasource"]["uid"] == target["datasource"]["uid"] == "vnpt-postgres"
+        if panel["id"] == 9:
+            # Metric completeness is independent of alert severity.
+            assert "public.metric_windows" in target["rawSql"]
+            assert "${severity:sqlstring}" not in target["rawSql"]
+            continue
         assert all(predicate in target["rawSql"] for predicate in FILTERS)
         assert ("LIMIT 200" in target["rawSql"]) == (panel["id"] == 1)
     table_sql = next(panel["targets"][0]["rawSql"] for panel in dashboard["panels"] if panel["id"] == 1)
@@ -79,7 +84,7 @@ def live_dashboard():
         response = http.get(grafana + "/api/dashboards/uid/p6-sample-alerts", timeout=10)
         response.raise_for_status()
         panels = {panel["id"]: panel for panel in response.json()["dashboard"]["panels"]}
-        assert len(panels) == 8
+        assert len(panels) == 9
         assert db.execute("SELECT count(*) AS n FROM public.alerts WHERE alert_id LIKE 'p6-overview-%'").fetchone()["n"] == 242
         yield db, http, grafana, panels
 
@@ -127,7 +132,7 @@ def test_all_panels_match_postgresql(live_dashboard, start, end, sources, severi
     """, dict(start=start, end=end, sources=sources, severities=severities)).fetchall()
     assert len(expected) == total
     result = {panel_id: query_panel(http, grafana, panel, start, end, sources, severities)
-              for panel_id, panel in panels.items()}
+              for panel_id, panel in panels.items() if panel_id != 9}
 
     status_counts = Counter(row["status"] for row in expected)
     severity_counts = Counter(row["severity"] for row in expected)

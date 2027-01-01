@@ -195,6 +195,7 @@ def test_grafana_drilldown_for_three_deduplicated_windows(compose_running):
         assert empty.json()["data"]["result"] == []
         invalid = session.get(query_url, params={**params, "query": "{source="}, timeout=15)
         assert invalid.status_code == 400
+        # Loki 2.9.2 diagnostic text; revisit this assertion when upgrading Loki.
         assert "parse error" in invalid.text.lower()
 
 

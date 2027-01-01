@@ -14,10 +14,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/p7-grafana-role.sh:/docker-entrypoint-initdb.d/02-p7-grafana-role.sh:ro
+      - ./database/p11-metric-windows.sql:/docker-entrypoint-initdb.d/03-p11-metric-windows.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+        - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,6 +33,27 @@ services:
       - ./config/loki.yaml:/etc/loki/local-config.yaml:ro
       - loki_data:/loki
 
+  grafana-preflight:
+    image: postgres:16-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        exec psql -XwAtq -v ON_ERROR_STOP=1 \
+          --set=p6_dashboard="$$(cat /p11/p6.json)" \
+          --file=/p11/grafana-preflight.sql
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-vnpt_log}
+      PGUSER: p7_grafana
+      PGPASSWORD: ${P7_GRAFANA_DB_PASSWORD:-p7_grafana_local}
+      PGCONNECT_TIMEOUT: "5"
+    volumes:
+      - ./database/p11-grafana-preflight.sql:/p11/grafana-preflight.sql:ro
+      - ./config/grafana/dashboards/p6-sample-alerts.json:/p11/p6.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   grafana:
     image: grafana/grafana:11.5.2
     restart: unless-stopped
@@ -39,7 +61,7 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_local}
       POSTGRES_DB: ${POSTGRES_DB:-vnpt_log}
-      # Grafana reads alerts; only the application/API uses the writer account.
+      # Grafana reads alerts and metric aggregates; only the application/API uses the writer account.
       POSTGRES_USER: p7_grafana
       POSTGRES_PASSWORD: ${P7_GRAFANA_DB_PASSWORD:-p7_grafana_local}
     ports:
@@ -54,8 +76,8 @@ services:
       - ./config/grafana/provisioning/dashboards/p8.yaml:/etc/grafana/provisioning/dashboards/p8.yaml:ro
       - ./config/grafana/dashboards/p8-log-exploration.json:/var/lib/grafana/p8-dashboards/p8-log-exploration.json:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      grafana-preflight:
+        condition: service_completed_successfully
 
   api:
     image: ${API_IMAGE:-n310-api:local}

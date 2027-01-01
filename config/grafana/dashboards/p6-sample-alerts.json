@@ -1,7 +1,7 @@
 {
   "uid": "p6-sample-alerts",
   "title": "P6 - Tổng quan cảnh báo",
-  "description": "Tổng quan bản ghi cảnh báo trong PostgreSQL. Một alert đã gộp được tính một lần.",
+  "description": "Tổng quan bản ghi cảnh báo trong PostgreSQL. Một alert đã gộp được tính một lần. Bảng KPI đo lường độc lập với severity cảnh báo.",
   "schemaVersion": 40,
   "version": 2,
   "timezone": "utc",
@@ -19,7 +19,7 @@
           "type": "grafana-postgresql-datasource",
           "uid": "vnpt-postgres"
         },
-        "query": "SELECT DISTINCT source FROM public.alerts ORDER BY source",
+        "query": "SELECT source FROM public.alerts UNION SELECT source FROM public.log_windows UNION SELECT source FROM public.metric_windows ORDER BY source",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
@@ -105,7 +105,7 @@
           "rawSql": "SELECT COUNT(*) AS \"Cảnh báo\"\nFROM public.alerts AS a\nWHERE a.ts_epoch >= $__unixEpochFrom()\n  AND a.ts_epoch < $__unixEpochTo()\n  AND COALESCE(a.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\n  AND COALESCE(a.severity = ANY (ARRAY[${severity:sqlstring}]::text[]), TRUE);"
         }
       ],
-      "description": "Đếm bản ghi cảnh báo theo bộ lọc. Một alert đã gộp được tính một lần."
+      "description": "Đếm bản ghi cảnh báo theo bộ lọc. Một alert đã gộp được tính một lần. Bảng KPI đo lường độc lập với severity cảnh báo."
     },
     {
       "id": 3,
@@ -728,6 +728,80 @@
         }
       ],
       "description": "Tối đa 200 bản ghi mới nhất theo bộ lọc. Chọn ID để mở chi tiết trong P7."
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "KPI theo cửa sổ 5 phút",
+      "description": "Tối đa 500 hàng mới nhất, tách theo nguồn, chuỗi đo và KPI; lọc theo Source và thời gian, không theo severity cảnh báo. Tỷ lệ hợp lệ = số mẫu có giá trị / số mẫu nhận được, không phải tỷ lệ phủ thời gian. Không có mẫu hợp lệ: min/max/mean để trống.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "vnpt-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 13
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "displayName",
+                "value": "Cửa sổ UTC"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "valid_percent"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "displayName",
+                "value": "Mẫu hợp lệ (%)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "enablePagination": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "vnpt-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(m.window_start_epoch) AS \"time\",\n       m.source, m.series_key, m.metric_name, m.unit,\n       m.sample_count, m.valid_count,\n       100.0 * m.valid_count / m.sample_count AS valid_percent,\n       m.min_value, m.max_value,\n       m.sum_value / NULLIF(m.valid_count, 0) AS mean_value\nFROM public.metric_windows AS m\nWHERE m.window_start_epoch >= $__unixEpochFrom()\n  AND m.window_start_epoch < $__unixEpochTo()\n  AND COALESCE(m.source = ANY (ARRAY[${source:sqlstring}]::text[]), TRUE)\nORDER BY m.window_start_epoch DESC, m.source, m.series_key, m.metric_name\nLIMIT 500;"
+        }
+      ]
     }
   ]
 }
