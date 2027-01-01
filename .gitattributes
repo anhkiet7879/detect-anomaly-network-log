@@ -1,2 +1,6 @@
 # PostgreSQL Linux init hook must keep LF on Windows checkouts.
 database/p7-grafana-role.sh text eol=lf
+
+# Keep BGL config files in LF so --strict-config SHA-256 matches across Windows and Linux checkouts.
+config/*.yaml text eol=lf
+config/drain3.ini text eol=lf

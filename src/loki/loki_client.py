@@ -39,7 +39,7 @@ def build_streams(df: pd.DataFrame) -> List[Dict[str, Any]]:
             raise ValueError("Cột ts_epoch phải chứa số giây epoch nguyên, hữu hạn")
         epochs.append(int(number))
 
-    work = df.copy()
+    work = df.reset_index(drop=True)
     work["__loki_epoch"] = epochs
     streams: List[Dict[str, Any]] = []
     labels = ["source", "severity_raw", "component"]

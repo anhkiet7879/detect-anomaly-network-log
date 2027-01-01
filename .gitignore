@@ -72,3 +72,4 @@ graphify-out/
 # Trained model binary artifacts (giữ metadata/manifest nhỏ)
 models/**/*.joblib
 models/**/*.bin
+/models/

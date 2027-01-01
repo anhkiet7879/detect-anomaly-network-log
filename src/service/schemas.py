@@ -106,3 +106,7 @@ class IngestJob(BaseModel):
     push_to_loki: bool
     created_at: datetime
     message: str
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    summary: Optional[dict[str, Any]] = None
+    error: Optional[str] = None

@@ -19,7 +19,8 @@ import argparse
 import os
 import sys
 from abc import ABC, abstractmethod
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from numbers import Real
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 import numpy as np
@@ -250,13 +251,72 @@ class ZScoreBaselineDetector(BaseDetector):
     """
 
     def __init__(self, feature_col: str = "f_n_logs", threshold: float = 3.0):
+        self._validate_threshold(threshold)
         self.feature_col = feature_col
         self.threshold = threshold
+        self.reset()
+
+    def reset(self) -> None:
         self.median_ = 0.0
         self.mad_ = 1.0
 
+    @staticmethod
+    def _validate_threshold(threshold: float) -> None:
+        error = "Z-score threshold must be a finite non-negative real number"
+        if isinstance(threshold, (bool, np.bool_, np.timedelta64)) or not isinstance(threshold, (Real, Decimal)):
+            raise ValueError(error)
+        try:
+            valid = np.isfinite(float(threshold)) and threshold >= 0
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(error) from exc
+        if not valid:
+            raise ValueError(error)
+
+    def _validated_values(self, df: pd.DataFrame, *, stage: str) -> np.ndarray:
+        if not isinstance(df, pd.DataFrame):
+            raise TypeError(f"{stage} must be a pandas DataFrame")
+        if df.columns.has_duplicates:
+            raise ValueError(f"{stage} contains duplicate column names")
+        if self.feature_col not in df.columns:
+            raise KeyError(f"{stage} missing Z-score feature column: {self.feature_col}")
+        column = df[self.feature_col]
+        if not isinstance(column, pd.Series):
+            raise ValueError(f"{stage} must contain a single column for {self.feature_col}")
+
+        error = f"{stage}.{self.feature_col} must contain finite non-negative real numbers"
+        if column.dtype.kind in ("b", "c", "m", "M"):
+            raise ValueError(error)
+        if column.dtype.kind not in ("i", "u", "f") and any(
+            isinstance(value, (bool, np.bool_, complex, np.complexfloating, np.datetime64, np.timedelta64,
+                               bytes, bytearray, memoryview))
+            for value in column
+        ):
+            raise ValueError(error)
+        try:
+            values = column.to_numpy(dtype=float, na_value=np.nan)
+        except (TypeError, ValueError, OverflowError, InvalidOperation) as exc:
+            raise ValueError(error) from exc
+        if not np.isfinite(values).all() or (values < 0).any():
+            raise ValueError(error)
+        # Check the original values when conversion may have rounded a negative to zero.
+        if column.dtype.kind in ("i", "u", "f"):
+            if (column < 0).any():
+                raise ValueError(error)
+        else:
+            for value in column[values == 0]:
+                if isinstance(value, str):
+                    try:
+                        value = Decimal(value)
+                    except InvalidOperation as exc:
+                        raise ValueError(error) from exc
+                    if not value.is_finite():
+                        raise ValueError(error)
+                if isinstance(value, (Real, Decimal)) and value < 0:
+                    raise ValueError(error)
+        return values
+
     def fit(self, train_df: pd.DataFrame) -> "ZScoreBaselineDetector":
-        vals = _safe_log1p(train_df[self.feature_col].to_numpy(float))
+        vals = _safe_log1p(self._validated_values(train_df, stage="train_df"))
         # Chỉ tính trên các window có log > 0
         vals_nonzero = vals[vals > 0]
         if len(vals_nonzero) > 0:
@@ -270,7 +330,8 @@ class ZScoreBaselineDetector(BaseDetector):
         return self
 
     def predict(self, test_df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
-        vals = _safe_log1p(test_df[self.feature_col].to_numpy(float))
+        self._validate_threshold(self.threshold)
+        vals = _safe_log1p(self._validated_values(test_df, stage="test_df"))
         scale = 1.4826 * self.mad_ if self.mad_ > 1e-6 else 1.0
         scores = (vals - self.median_) / scale
         scores = np.maximum(scores, 0.0)
@@ -464,7 +525,7 @@ class EvaluationRunner:
             "Rule_FATAL": RuleFatalDetector(fatal_col="f_sev_FATAL"),
             "Baseline_ZScore": ZScoreBaselineDetector(
                 feature_col=str(z_cfg.get("feature_col", "f_n_logs")),
-                threshold=float(z_cfg.get("threshold_medium", 3.0)),
+                threshold=z_cfg.get("threshold_medium", 3.0),
             ),
             "Isolation_Forest": IsolationForestDetector(
                 features=self.features,
