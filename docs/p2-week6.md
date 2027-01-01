@@ -24,13 +24,11 @@ P2 dùng chung validation count với P1. Cột thiếu gây `KeyError`. Cột t
 
 Runner mặc định đăng ký `Rule_FATAL`, `Baseline_ZScore` và `Isolation_Forest` trên `data/features/bgl_windows_A.parquet`. P2 có API opt-in và kiểm thử tích hợp H5, Drain3, Alert Factory. Đường chạy đánh giá mặc định chưa gọi P2. Tái sử dụng Feature Set B tính trước trên toàn dataset sẽ làm lệch tập template và tần suất của từng fold.
 
-### Phát hiện H5 khi ID không đại diện cho cụm đã học
+### PR #122 đã sửa cách đếm template hiếm trong H5
 
-`template_id = 0` đánh dấu message rỗng. Trong `template_features()`, biểu thức `(~is_new) & (n_train < rare_max)` vẫn tính dòng này vào `f_n_rare_tpl_lines` nếu Train có dưới 10 message rỗng hoặc chưa gặp ID 0. Kiểm tra giả lập riêng tái hiện một cửa sổ Test có 9 dòng thuộc template hiếm và 1 message rỗng. H5 trả count 10 và P2 phát `RARE_TEMPLATE_BURST`, trong khi count của template đã học là 9.
+Trước PR #122, H5 có thể tính cả dòng rỗng (`<EMPTY>`, `template_id = 0`) hoặc ID dương vắng mặt trong `train_counts` vào `f_n_rare_tpl_lines`. Chỉ một dòng như vậy cũng có thể đẩy số đếm từ 9 lên 10 và gây cảnh báo `RARE_TEMPLATE_BURST` sai.
 
-ID dương vắng mặt trong `train_counts` cũng bị tính là hiếm do `map(...).fillna(0)`. Thử với 9 dòng thuộc ID 1 đã học và 1 dòng thuộc ID 2 vắng mặt trên Train cho cùng count 10. Trường hợp này có thể xảy ra khi truyền ID và bảng tần suất từ các fold khác nhau vào `template_features()`. Fold BGL đã kiểm tra có 0 message rỗng và mọi ID Test dương đều có trong từ điển Train.
-
-Đề xuất Huy dùng mask `tid.ge(1) & n_train.gt(0) & n_train.lt(rare_max)`. Test hồi quy nên xác nhận count vẫn là 9 khi dòng thứ 10 có ID 0 vắng mặt hoặc xuất hiện dưới ngưỡng trên Train, ID dương vắng mặt, hoặc ID `-1`. Thêm ca dương với template đã học có count Train 9 và ca biên với count Train 10. `window_features.py` thuộc phạm vi H5.
+`template_features()` hiện dùng điều kiện `(tid >= 1) & (n_train > 0) & (n_train < rare_max)`. Chỉ các cụm đã học trên Train của fold hiện tại mới được tính. ID `-1` (OOV) chỉ góp vào số dòng template mới. Các [test hồi quy H5](../tests/test_pre_k11_fixes.py) kiểm tra ID 0 cả khi có và khi thiếu trên Train, ID dương chưa học và ID `-1`.
 
 ## Kết quả kiểm thử
 
@@ -121,6 +119,6 @@ for rule_class in (RuleNewTemplateDetector, RuleRareTemplateDetector):
 
 ## Tích hợp tiếp theo
 
-- Thống nhất với Huy việc xử lý ID 0 và ID dương vắng mặt trong `train_counts`, kèm test hồi quy H5.
+- Khi tích hợp fold mới, giữ kiểm tra hồi quy của PR #122 cho ID 0 và ID dương vắng mặt trong `train_counts`.
 - Thống nhất với Kiệt điểm vào opt-in chính thức cho BGL có dòng log đã parse. Với mỗi scenario/fold, lấy membership từ splitter, dựng Feature Set B trên các dòng đúng fold, giữ nguyên tập cửa sổ Test để chấm điểm rồi gửi dự đoán dương tính sang Alert Factory.
 - Chạy đủ các kịch bản với BGL đầy đủ khi có ngân sách tài nguyên cho các lần fit Drain3. Ghi riêng phạm vi log, cửa sổ và số fold thực chạy trong báo cáo.

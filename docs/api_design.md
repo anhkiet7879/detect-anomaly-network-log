@@ -1,7 +1,7 @@
-# Thiết kế API FastAPI — H10/H11 (bản nháp v0.3, 09/12/2026)
+# Thiết kế API FastAPI — H10/H11 (v1.0, 25/12/2026)
 
 **Người phụ trách:** Huy (H10–H11) · **Liên quan:** `database/init.sql` (P5), `docs/alert_schema.md` (K3), `docs/evidence_schema.md` (K8, PR #87), `docs/loki_logql.md` (H9)
-**Trạng thái:** Đã có đủ 6 endpoint. `/ingest` mới kiểm tra/lưu file, pipeline chưa nối (H10 bước 2). H11 (chi tiết alert + feedback) xong 09/12.
+**Trạng thái:** Đã có đủ 6 endpoint. `/ingest` đã nối pipeline BGL (H10 bước 2, 24/12). H11 (chi tiết alert + feedback) xong 09/12.
 
 ## 1. Vai trò của API trong PoC
 
@@ -66,7 +66,7 @@ Tên detector hiện dùng: `Rule_FATAL`, `Baseline_ZScore`, `Isolation_Forest`.
 
 Trả đủ 16 trường K3 + 4 cột feedback (`status`, `operator_label`, `operator_note`, `reviewed_at`) + `created_at`, thêm 2 trường do API ghép:
 
-- `playbook`: nội dung playbook theo `playbook_id`, lấy qua bộ nạp K9 (`src/alert/playbook_loader.py`). Bỏ `file_path` khỏi phản hồi. Trả `null` nếu bộ nạp chưa có trong code (K9 #88/#89 chưa merge), playbook lỗi định dạng, hoặc không có `playbook_id` đó. Alert vẫn được trả bình thường.
+- `playbook`: nội dung playbook theo `playbook_id`, lấy qua bộ nạp K9 (`src/alert/playbook_loader.py`). Bỏ `file_path` khỏi phản hồi. Trả `null` nếu `playbook_id` bị thiếu/không tìm thấy hoặc tệp playbook lỗi định dạng; alert vẫn được trả bình thường.
 - `loki_query`: câu LogQL `{source="<source>"}` + `start` (gồm) / `end` (không gồm), dạng ISO UTC và epoch giây. Khoảng thời gian:
   - Cùng quy tắc với hàm SQL `public.alert_loki_bounds` mà dashboard P6/P7 dùng (`tests/test_alert_links_sql_parity.py` so khớp hai bên).
   - Đầu cửa sổ: `evidence.window.ts_epoch` nếu là giây nguyên hợp lệ, nếu không dùng `alerts.ts_epoch`. Nếu cả hai đều không hợp lệ nhưng dedup hợp lệ thì dùng khoảng dedup (giống `least`/`greatest` bỏ qua NULL bên SQL); không có cả ba thì `loki_query = null`.
@@ -121,16 +121,35 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 
 ### Phản hồi `202`
 ```json
-{"job_id": "ing_20261204_102030_a1b2c3", "status": "QUEUED", "file_name": "bgl_new.log", "bytes": 1048576, "sample_lines": 1000, "sample_bad_lines": 0, "message": "Đã nhận file. Pipeline chưa nối (H10 bước 2, kế hoạch 07/12)."}
+{"job_id": "ing_20261204_102030_a1b2c3", "status": "QUEUED", "file_name": "bgl_new.log", "bytes": 1048576, "sample_lines": 1000, "sample_bad_lines": 0, "message": "Đã nhận file, pipeline chạy nền. Xem kết quả ở GET /ingest/{job_id}."}
 ```
+
+Đang có job `QUEUED` hoặc `RUNNING` thì trả `409`, không lưu file.
+
+### Kết quả job (`GET /ingest/{job_id}`)
+
+Trạng thái đi theo `QUEUED → RUNNING → DONE / FAILED`. Ngoài thông tin lúc nhận file, job có thêm `started_at`, `finished_at`, `summary` (các trường của `PipelineRunSummary`) và `error`.
+
+| Trường hợp | `status` | `summary` | `error` |
+|---|---|---|---|
+| Chạy xong | `DONE` | có | `null` |
+| Trùng thời gian với dữ liệu đã nạp | `FAILED` | `null` | số cửa sổ và khoảng `[min, max]` bị trùng; chưa ghi gì |
+| PostgreSQL đã commit nhưng Loki lỗi | `FAILED` | **có**, cho biết đã ghi bao nhiêu | nguyên nhân + số đã ghi |
+| Không kết nối được PostgreSQL | `FAILED` | `null` | thông báo chung, chi tiết chỉ nằm trong log của API |
+| Chưa có model bundle, lỗi khác | `FAILED` | `null` | nguyên nhân |
+
+Khi PostgreSQL đã commit mà Loki lỗi, gửi lại file qua `/ingest` sẽ bị báo trùng thời gian. Gửi nốt phần Loki bằng CLI `--loki-skip-pushed <n_loki_pushed>` theo mục "Vận hành pipeline BGL theo lô" trong `docs/architecture.md`.
+
+Hai file nối tiếp phải cắt đúng mốc 5 phút. Nếu cùng chạm một cửa sổ, file sau bị báo trùng dù không có dòng log nào lặp lại.
 
 ### Các bước pipeline của job (chạy nền, batch)
 1. Lưu file vào `data/incoming/<job_id>/` (được gitignore).
-2. Parse + chuẩn hóa (H1) → dòng lỗi vào file quarantine.
-3. Đẩy Loki (H9) nếu `push_to_loki`. Đẩy theo thứ tự thời gian trong từng stream và flush cuối (bẫy A, D trong `docs/loki_logql.md`).
-4. Gom cửa sổ 5 phút (H5) → upsert `log_windows` theo `UNIQUE (source, window_start_utc)`.
-5. Chạy detector đã đóng băng (Rule/Z-score/IF) → `AlertFactory` (`alert_id` UUIDv5 tất định theo `{dedup_key}:{first_ts_epoch}`) → dedup (K7) → insert `alerts` (`ON CONFLICT (alert_id) DO NOTHING`).
-6. Ghi thống kê vào job: số dòng đọc/lỗi/đẩy Loki, số cửa sổ, số alert mới, thời gian từng bước.
+2. Parse và chuẩn hóa (H1). Dùng `quarantine_path` riêng theo từng job vì `iter_parse_bgl` mở file ở chế độ `"w"` và ghi đè nội dung cũ.
+3. Chuẩn bị dữ liệu Loki nếu bật `push_to_loki`, sau đó kiểm tra trùng thời gian trong PostgreSQL.
+4. Gom cửa sổ 5 phút (H5), chạy các detector đã đóng băng (Rule/Z-score/IF), tạo cảnh báo qua `AlertFactory` và gộp theo sự cố (K7). Kiểm tra dữ liệu cửa sổ trước khi ghi.
+5. Trong cùng một transaction, upsert `log_windows` theo `UNIQUE (source, window_start_utc)` và insert `alerts` với `ON CONFLICT (alert_id) DO NOTHING`.
+6. Sau khi commit, nếu bật `push_to_loki`, gửi log theo thứ tự thời gian trong từng stream rồi flush (bẫy A, D trong `docs/loki_logql.md`).
+7. Ghi thống kê vào job gồm số dòng đã đọc, dòng lỗi, dòng đã gửi Loki, số cửa sổ, số cảnh báo mới và thời gian từng bước.
 
 ## 6. Quyết định & giới hạn PoC (đề xuất)
 
@@ -138,22 +157,23 @@ Nhãn do kỹ sư xác nhận là dữ liệu để đo tỷ lệ báo nhầm th
 - **Trạng thái job lưu trong bộ nhớ** (dict) — mất khi restart API. Nếu nhóm cần lưu bền, thêm bảng `ingest_jobs` vào `init.sql` (cần Phước đồng ý).
 - **Một job tại một thời điểm**: job mới khi có job đang chạy → `409`.
 - **Không có xác thực** (chạy local `127.0.0.1:8000`). Ghi rõ là giới hạn, không dùng ngoài lab.
-- **Dedup chạy trong phạm vi từng job batch:** sự cố kéo dài vắt qua ranh giới 2 file ingest độc lập sẽ tách thành 2 bản ghi `alert` riêng ở mức PoC (tránh nhân đôi logic K7 ở SQL và không ghi đè feedback/evidence của cảnh báo cũ; chế độ `replace=true` / gộp xuyên file để sau).
+- `AlertDeduplicator.deduplicate()` đặt lại trạng thái ở mỗi lô. Sự cố kéo dài qua hai file ingest độc lập tạo hai cảnh báo. Việc gộp xuyên job dành cho giai đoạn sau PoC.
+- Khi vận hành bằng CLI, chỉ dùng `--on-overlap allow` để chạy lại toàn bộ lô với đúng file và dải cửa sổ cũ. Pipeline từ chối replay cắt dở cửa sổ làm lệch số đếm hoặc cắt ngang sự cố đã gộp. Khi chạy nối tiếp, đặt `--start-line` tại dòng đầu của cửa sổ kế tiếp theo biên 5 phút mặc định (bội số của `window_duration_sec`).
 - Giờ luôn là UTC; API không tự đổi múi giờ.
 
 ## 7. Phụ thuộc và quyết định của nhóm (Kiệt chốt khi review PR #94, 09/12/2026)
 
-1. **Mô hình đã fit cho bước 5:** lưu trong `models/bgl/` (file nặng không đưa lên Git, chỉ giữ metadata/manifest nhỏ).
+1. **Mô hình đã fit cho bước 4:** lưu trong `models/bgl/` (file nặng không đưa lên Git, chỉ giữ metadata/manifest nhỏ).
    - Drain3 state: snapshot chuẩn của Drain3 (JSON/bytes), không pickle chéo phiên bản.
-   - Baseline Z-Score (mean/std): JSON.
+   - Baseline Z-Score (median/MAD): JSON.
    - Isolation Forest (+ scaler nếu có): `*.joblib` kèm `manifest.json` ghi `feature_names`, `window_sec`, `train_range`, `threshold`, `contamination`, phiên bản scikit-learn.
-   - Trước mốc đóng băng 25/12, H10 bước 2 chạy bước 1–4 + `Rule_FATAL`.
+   - Từ 24/12 (PR #131), H10 bước 2 chạy đủ 3 tầng phát hiện (Rule, Baseline Z-score, Isolation Forest) qua `run_bgl_pipeline()` trên model bundle `models/bgl/`.
 2. **Ghi `alerts` vào Postgres:** module dùng chung `src/storage/pg_alerts.py`, insert idempotent `ON CONFLICT (alert_id) DO NOTHING` (dựa trên `alert_id` UUIDv5 tất định từ `{dedup_key}:{first_ts_epoch}` để không ghi đè 4 cột feedback kỹ sư khi nạp lại), `evidence` dạng JSONB. `alert_id` chủ đích **không** chứa `detector_version` (phiên bản mô hình lưu ở `evidence.detector_detail.detector_version`) để tránh nhân đôi sự cố và mất feedback kỹ sư khi nâng cấp mô hình; nếu cần chạy lại cùng khoảng thời gian bằng mô hình hoặc ngưỡng mới ở môi trường PoC, cần xóa các bản ghi `alerts` cũ tương ứng trước khi nạp lại (có thể giữ các bản ghi đã có `reviewed_at IS NOT NULL`). Dùng cho cả `/ingest`, EvaluationRunner và script seed của Phước.
-3. **File mới trùng thời gian với dữ liệu đã nạp:** từ chối job, trả `409` kèm khoảng `[min_ts, max_ts]` bị trùng. Cờ `replace=true` để sau.
+3. **File mới trùng thời gian với dữ liệu đã nạp:** `POST /ingest` vẫn trả `202`; job nền phát hiện trùng (`TimeOverlapError`) thì chuyển `FAILED`, trường `error` ghi khoảng `[overlap_min_epoch, overlap_max_epoch]`, không ghi gì vào PostgreSQL/Loki (chốt lại 24/12). `409` chỉ dùng khi đang có job khác chạy. Cờ `replace=true` để sau.
 4. **Thư viện Postgres:** `psycopg[binary]` 3 + SQL thuần, không ORM.
-5. **Docker (P9):** chạy `uvicorn` trên máy; thêm service `api` vào `docker-compose.yml` ở mốc 23/12.
+5. **Docker (P9):** service `api` đã được tích hợp vào `docker-compose.yml` (profile `api`, mount `./models:/app/models:ro` và đặt `MODEL_BUNDLE_DIR=/app/models/bgl`).
 
-**Kiểm thử:** các file `tests/test_api_*.py` và `tests/test_alert_query_builder.py` dùng `pytest.importorskip`, nên máy chưa cài `requirements-api.txt` vẫn chạy được bộ test chung (các test API được báo `skipped`).
+**Kiểm thử:** các file `tests/test_api_*.py` và `tests/test_alert_query_builder.py` dùng `pytest.importorskip`, nên máy chưa cài đủ phụ thuộc API trong `requirements.txt` vẫn chạy được bộ test chung (các test API được báo `skipped`).
 
 ## 8. Cấu trúc thư mục dự kiến
 
@@ -169,13 +189,14 @@ src/service/
     health.py
     alerts.py
     ingest.py
-requirements-api.txt
+requirements.txt
 tests/test_alert_query_builder.py
 tests/test_alert_links.py
 tests/test_api_alert_detail.py
 tests/test_api_alerts.py
 tests/test_api_health.py
 tests/test_api_ingest.py
+tests/test_api_ingest_pipeline.py
 ```
 
 ## 9. Trạng thái triển khai
@@ -184,16 +205,19 @@ tests/test_api_ingest.py
 |---|---|
 | `GET /health` | Khung H10 bước 1 (04/12) |
 | `GET /alerts` | Khung H10 bước 1 (04/12), đọc PostgreSQL thật |
-| `POST /ingest`, `GET /ingest/{job_id}` | Khung H10 bước 1 (04/12), kiểm tra/lưu file; pipeline dự kiến nối ở H10 bước 2 (07/12) |
-| `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}/feedback` | H11 (09/12): đọc/ghi PostgreSQL thật; playbook = null cho tới khi K9 merge |
+| `POST /ingest`, `GET /ingest/{job_id}` | H10 bước 2 (24/12): kiểm tra/lưu file rồi chạy `run_bgl_pipeline()` trong nền, ghi PostgreSQL và Loki |
+| `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}/feedback` | H11 (09/12): đọc/ghi PostgreSQL thật; tự động nạp playbook qua K9 (`PlaybookLoader`) |
 
-`POST /ingest` bước 1 chưa chạy pipeline và trạng thái job chỉ lưu trong bộ nhớ.
+Trạng thái job chỉ lưu trong bộ nhớ, nên chạy uvicorn với **1 worker**; khởi động lại API là mất danh sách job.
 
 ## 10. Cách chạy
 
 ```powershell
-python -m pip install -r requirements-api.txt
-python -m uvicorn src.service.main:app --host 127.0.0.1 --port 8000 --reload
+python -m pip install -r requirements.txt
+python scripts/run_pipeline.py fit-bundle --input data/processed/bgl_first20.csv --bundle-dir models/bgl --max-lines 50000
+python -m uvicorn src.service.main:app --host 127.0.0.1 --port 8000
 ```
+
+Lệnh thứ hai tạo model bundle nhỏ để chạy thử, chỉ cần làm một lần. Bundle đặt ở nơi khác thì khai báo `MODEL_BUNDLE_DIR`. Không dùng `--reload` khi đang ingest vì API khởi động lại sẽ mất job.
 
 Mở `http://127.0.0.1:8000/docs` để xem OpenAPI. API đọc biến môi trường thực trước, sau đó `.env` ở thư mục gốc repo, rồi dùng mặc định. Trên máy Huy, `.env` đặt `POSTGRES_PORT=5433` vì cổng 5432 đang được dùng. Không ghi các giá trị `.env` vào repo.

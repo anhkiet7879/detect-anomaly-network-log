@@ -29,61 +29,71 @@ Hệ thống bao gồm 4 khối chức năng chính:
 
 ```mermaid
 flowchart TD
-    subgraph DataSources["1. TẦNG NGUỒN DỮ LIỆU THÔ"]
-        D1["Log Hệ thống BGL<br/>(BGL.log ~4.7M dòng)"]
-        D2["Log OpenSSH<br/>(SSH.log)"]
-        D3["Metric Viễn thông<br/>(TelecomTS KPI CSV)"]
+    subgraph DataSources["1. TẦNG NGUỒN DỮ LIỆU & ĐIỂM VÀO"]
+        D1["Log Hệ thống BGL (PoC hiện tại)<br/>BGL.log (~4,74M dòng) / CSV chuẩn"]
+        D2["Nguồn mở rộng sau giữa kỳ (PR #101, #128)<br/>OpenSSH (SSH.log) | TelecomTS (KPI CSV)"]
+        CLI["CLI Pipeline<br/>scripts/run_pipeline.py<br/>(fit-bundle / run --strict-config)"]
+        ING["FastAPI POST /ingest<br/>Kiểm tra 409 → JobStore (RAM)<br/>trả 202 QUEUED (BackgroundTasks)"]
     end
 
-    subgraph ParsingLayer["2. TẦNG CHUẨN HÓA & TRÍCH XUẤT"]
-        P1["Parser & Adapter Streaming<br/>(bgl_parser / openssh_parser)"]
+    subgraph ParsingLayer["2. TẦNG CHUẨN HÓA, BUNDLE & ĐẶC TRƯNG"]
+        P1["Parser Streaming BGL<br/>(bgl_parse_v2.py)"]
         Q["File Cách ly<br/>(*_quarantine.txt)"]
         CLS[("Common Log Schema 12 Cột<br/>ts_epoch, source, node, component,<br/>severity_norm, message, ...")]
-        D3M["LogTemplateExtractor (Drain3)<br/>Reset State mỗi fold Train<br/>Khóa cập nhật khi Inference Test"]
-        FE["Bộ trích xuất Cửa sổ 5 Phút<br/>(window_features.py)<br/>Bộ A (Thống kê) + Bộ B (Drain3 Vector)"]
+        BUNDLE[("Frozen Model Bundle<br/>models/bgl (fit-bundle trên Train sạch)<br/>Drain3 state + Z-score + IF + manifest")]
+        D3M["LogTemplateExtractor (Drain3)<br/>Reset State mỗi fold Train<br/>Khóa từ điển khi Inference"]
+        FE["Trích xuất Cửa sổ 5 Phút<br/>(window_features.py)<br/>Bộ A (Thống kê) + Bộ B (Drain3)"]
     end
 
-    subgraph DetectionLayer["3. TẦNG PHÁT HIỆN BẤT THƯỜNG ĐA TẦNG"]
-        DET1["Tầng 1: Luật Nghiệp Vụ<br/>(RuleDetector: FATAL, Mẫu log mới)"]
-        DET2["Tầng 2: Baseline Thống Kê<br/>(ZScoreDetector: Tăng vọt số log 5m)"]
-        DET3["Tầng 3: Machine Learning<br/>(IsolationForestDetector: Đa chiều)"]
+    subgraph DetectionLayer["3. TẦNG PHÁT HIỆN ĐA TẦNG (5 DETECTOR)"]
+        DET1["Tầng 1: Luật Nghiệp Vụ<br/>Rule_FATAL, Rule_NewTemplate,<br/>Rule_RareTemplate"]
+        DET2["Tầng 2: Baseline Thống Kê<br/>Baseline_ZScore (median/MAD,<br/>tăng vọt số log cửa sổ 5m)"]
+        DET3["Tầng 3: Machine Learning<br/>Isolation_Forest (đa chiều,<br/>score_quantile=0.99)"]
     end
 
-    subgraph AlertEngineLayer["4. ALERT ENGINE & GÁN PLAYBOOK"]
-        AF["Alert Factory (alert_factory.py)<br/>Chuẩn hóa Alert Schema 16 trường"]
-        DEDUP["Module Gộp Cảnh Báo Lặp<br/>(dedup.py: Sliding Window Deduplication)"]
-        EVI["Bộ sinh Evidence JSON<br/>(Window context + Top đặc trưng lệch)"]
-        PB["Playbook Dispatcher<br/>(PB-001: Fatal | PB-002: Spike<br/>PB-003: Rare | PB-004: IF Multivar)"]
+    subgraph AlertEngineLayer["4. ALERT ENGINE, DEDUP & ĐIỀU PHỐI GHI"]
+        AF["Alert Factory (alert_factory.py)<br/>Alert Schema 16 trường + Severity"]
+        DEDUP["Deduplication (dedup.py)<br/>Sliding Window 15m + UUIDv5"]
+        EVI["Evidence & PlaybookLoader<br/>Top đặc trưng lệch + PB-001..PB-004"]
+        GATE["Kiểm tra Overlap & Ghi theo tùy chọn<br/>(bgl_pipeline.py / pg_alerts.py)"]
     end
 
-    subgraph StorageObservability["5. LƯU TRỮ, API & TRỰC QUAN HÓA"]
-        LOKI[("Grafana Loki<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, component)")]
-        PG[("PostgreSQL 16<br/>Bảng 'alerts'<br/>Bảng 'log_windows'")]
-        API["FastAPI Backend<br/>/ingest, /alerts, /alerts/{id}"]
-        G1["Grafana Dashboard 1<br/>Tổng quan & Danh sách Cảnh báo"]
-        G2["Grafana Dashboard 2<br/>Chi tiết Sự cố + Evidence + Link Loki"]
-        G3["Grafana Dashboard 3<br/>Tìm kiếm & Khám phá LogQL"]
+    subgraph StorageObservability["5. LƯU TRỮ KÉP, API & TRỰC QUAN HÓA"]
+        PG[("PostgreSQL 16<br/>Bảng 'alerts' & 'log_windows'<br/>(ON CONFLICT DO NOTHING)")]
+        LOKI[("Grafana Loki 2.9.2<br/>Lưu trữ log thô + Nhãn<br/>(source, severity, component)")]
+        API["FastAPI Backend (:8000)<br/>/health, /alerts, /alerts/{id}, /feedback"]
+        G1["Grafana P6 & P7 (:3000)<br/>Tổng quan & Chi tiết Cảnh báo<br/>(SQL role chỉ đọc p7_grafana)"]
+        G3["Grafana P8 & Loki Explore<br/>Tìm kiếm & Khám phá LogQL"]
     end
 
     %% Luồng kết nối
-    D1 & D2 & D3 --> P1
-    P1 -. Dòng lỗi .-> Q
+    D1 --> CLI & ING
+    D2 -.->|"Giai đoạn sau"| CLI
+    CLI -->|"fit-bundle"| BUNDLE
+    CLI -->|"run"| P1
+    ING -->|"run_bgl_pipeline"| P1
+
+    P1 -.->|"Dòng lỗi"| Q
     P1 --> CLS
-    CLS --> D3M
+    BUNDLE -->|"Nạp state & ngưỡng"| D3M & DET1 & DET2 & DET3
+    CLS --> D3M --> FE
     CLS --> FE
-    D3M --> FE
-    CLS -. Push HTTP Stream .-> LOKI
 
     FE --> DET1 & DET2 & DET3
-    DET1 & DET2 & DET3 --> AF
-    AF --> DEDUP --> EVI --> PB
+    FE --> GATE
+    DET1 & DET2 & DET3 --> AF --> DEDUP --> EVI --> GATE
 
-    PB --> PG
-    PB --> API
-    PG --> G1 & G2
-    API --> G2
-    LOKI --> G2 & G3
+    GATE -->|"1. Commit cửa sổ & cảnh báo"| PG
+    GATE -.->|"2. Push log sau commit PG"| LOKI
+
+    PG -->|"SQL chỉ đọc p7_grafana"| G1
+    LOKI -->|"LogQL"| G3
+    G1 -.->|"Drill-down alert_loki_bounds"| G3
+    API -->|"Đọc alerts & ghi feedback"| PG
+    API -->|"Kiểm tra readiness"| LOKI
 ```
+
+> **Ghi chú đồng bộ:** Sơ đồ 5 tầng trên đã được đồng bộ với mã nguồn thực tế tại tag `bgl-freeze-v1.0` (xem thêm [`docs/system_analysis_and_design.md` §3.1](https://github.com/anhkiet7879/detect-anomaly-network-log/blob/ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6/docs/system_analysis_and_design.md)); các nguồn `OpenSSH` và `TelecomTS` (PR `#101`, `#128`) là phần mở rộng sau bảo vệ giữa kỳ.
 
 ---
 
@@ -125,6 +135,26 @@ Toàn bộ hệ thống được container hóa qua `docker-compose.yml`, kiểm
 * **Bối cảnh:** Khi xảy ra sự cố mạng (ví dụ đứt cáp hoặc sập node mạng), hàng loạt cửa sổ liên tiếp sẽ liên tục kích hoạt cảnh báo, gây ra "bão cảnh báo" làm tê liệt đội ngũ kỹ sư NOC/SOC.
 * **Quyết định:** Alert Engine sử dụng khóa `dedup_key = "{source}:{detector}:{alert_type}"`. Nếu cùng một loại cảnh báo xảy ra liên tiếp trong vòng 15 phút (mặc định theo `config/detection.yaml`, khớp khoảng tách episode BGL), hệ thống sẽ tự động gộp vào sự cố ban đầu, cập nhật `evidence.deduplication.first_ts_epoch` / `first_ts_utc`, `last_ts_epoch` / `last_ts_utc` và tăng bộ đếm `occurrence_count` thay vì bắn nhiều thông báo mới. Định danh `alert_id` mặc định được sinh tất định dạng UUIDv5 (36 ký tự, namespace `vnpt-net.n310.alert`) từ `"{dedup_key}:{first_ts_epoch}"` để ghi PostgreSQL idempotent qua `ON CONFLICT (alert_id) DO NOTHING` (vẫn hỗ trợ truyền override chuỗi tối đa 64 ký tự cho script seed/test).
 * **Hệ quả:** Giảm thiểu cảnh báo rác, giữ cho bảng điều khiển Grafana trực quan và tập trung vào các sự cố trọng yếu.
+
+### Vận hành pipeline BGL theo lô
+
+- `fit-bundle` lưu `rule_thresholds`, `dedup_window_minutes`, `window_sec`, `versions` và `detection_config_sha256` trong `bundle_manifest.json`. Cả `fit-bundle` và `run` đều nhận `--detection-config` để chọn tệp YAML.
+- Ngay sau khi nạp bundle, `run` đọc `detection.yaml` một lần và kiểm tra cấu hình trước khi đọc log, ghi tệp cách ly, kết nối PostgreSQL, gửi sang Loki hoặc xuất JSON. Các bước phát hiện và gộp cảnh báo dùng lại cấu hình đã kiểm tra.
+- Với Freeze BGL / Official Test, dùng `run --strict-config` để từ chối bundle cũ thiếu thông tin đóng băng hoặc tệp có SHA-256 khác lúc huấn luyện, kể cả khi chỉ định `--detection-config`. Ngay cả khi SHA-256 khớp, `detection.yaml` vẫn phải có mục `rule` hợp lệ và các giá trị `rule_thresholds`, `dedup_window_minutes`, `window_duration_sec` (`window_sec`) và `versions` phải khớp với metadata của bundle. SHA-256 tính trên byte gốc nên đổi CRLF sang LF cũng làm đổi mã băm. Phạm vi băm không gồm `config/severity_rules.yaml`.
+- `AlertDeduplicator.deduplicate()` đặt lại trạng thái đầu mỗi lô. Trong PoC, một sự cố kéo dài qua hai file ingest độc lập sẽ tạo hai cảnh báo. Việc gộp xuyên lô dành cho giai đoạn sau PoC.
+- Dùng `quarantine_path` riêng cho từng lô hoặc job. `iter_parse_bgl` mở file bằng chế độ `"w"` nên dùng lại đường dẫn sẽ ghi đè các dòng lỗi của lần trước.
+- Kiểm tra chồng lấn chỉ truy vấn `public.log_windows` trong PostgreSQL. Nếu bảng này trống, pipeline không phát hiện được log đã có trong Loki.
+- Chỉ dùng `--on-overlap allow` để chạy lại toàn bộ lô với đúng file và dải cửa sổ cũ. Pipeline chặn replay nếu số đếm thay đổi, thiếu cửa sổ có log, cắt ngang sự cố đã gộp hoặc làm đổi `alert_id` của cùng sự cố. Khi chạy nối tiếp, đặt `--start-line` tại dòng đầu tiên của cửa sổ mới, theo biên 5 phút mặc định (mốc epoch chia hết cho `window_duration_sec`).
+- Khi bật cả hai đích, pipeline commit PostgreSQL trước khi gửi log sang Loki. Nếu bước sau gặp lỗi, đối chiếu `loki_pushed` và `loki_flushed` trước khi chạy lại. Nếu `loki_flushed=True`, bỏ `--push-loki` khi chạy lại.
+- Nếu PostgreSQL đã commit và biết chính xác số dòng Loki đã nhận, dùng lệnh sau để gửi tiếp phần còn lại hoặc thử lại bước `flush()`. Giữ nguyên file đầu vào và các giá trị `--start-line`, `--max-lines` của lô bị lỗi nếu đã đặt. Bỏ `--write-pg`.
+
+  ```bash
+  python scripts/run_pipeline.py run --log <path> --push-loki --no-overlap-check --loki-skip-pushed <loki_pushed>
+  ```
+
+  - `--loki-skip-pushed N` bỏ qua `N` dòng hợp lệ đầu tiên **sau khi** sắp xếp theo `(ts_epoch, line_no)`. Số này khớp 1-1 với `loki_pushed` ngay cả khi có dòng bị cách ly hoặc `ts_epoch` không tăng theo thứ tự trong file. Nếu lần gửi tiếp cũng bị lỗi, cộng số dòng gửi thành công trong lần đó vào `N` cho lần kế tiếp.
+  - Nếu `loki_pushed == n_lines_parsed` và `loki_flushed=False` sau khi gửi hết lô, lệnh trên chỉ gọi `flush()` ở bước Loki, không gửi lại dòng nào.
+  - Nếu yêu cầu gửi bị hết thời gian chờ, không chắc Loki đã nhận bao nhiêu dòng hoặc Loki trả HTTP 400 `entry too far behind`, làm theo [Bẫy D trong hướng dẫn Loki](loki_logql.md) để xóa và tạo lại riêng volume `loki_data`, rồi nạp lại từ đầu theo thứ tự thời gian. Thao tác này xóa toàn bộ log trong volume đó.
 
 ---
 

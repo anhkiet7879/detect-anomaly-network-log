@@ -17,7 +17,8 @@ Mỗi hàng đầu ra = 1 cửa sổ 5 phút. Cột:
   BỘ B — dựa trên template Drain3 (cần template_id, do LogTemplateExtractor gán):
   f_n_templates            số template_id khác nhau trong cửa sổ
   f_n_new_tpl_lines        số dòng có template MỚI (template_id = -1, chưa có khi học)  -> luôn 0 trên Train
-  f_n_rare_tpl_lines       số dòng thuộc template HIẾM (số dòng trên Train < rare_max)
+  f_n_rare_tpl_lines       số dòng có template_id >= 1 và 0 < n_train < rare_max
+                           (loại <EMPTY>=0, OOV=-1 và ID dương chưa xuất hiện trên Train)
   f_tpl_<id>               số dòng của từng template đã học trên Train (vector tần suất)
   f_tpl_new                số dòng template mới (= f_n_new_tpl_lines, đặt cạnh vector cho đủ)
 
@@ -86,7 +87,7 @@ def template_features(lines, idx, train_counts, rare_max=10):
     tid = lines["template_id"]
     is_new = tid == -1
     n_train = tid.map(train_counts).fillna(0)
-    is_rare = (~is_new) & (n_train < rare_max)
+    is_rare = (tid >= 1) & (n_train > 0) & (n_train < rare_max)
 
     w = lines["win"]
     out = pd.DataFrame({

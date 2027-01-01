@@ -96,7 +96,9 @@ Trên stack P7 thử nghiệm đã xác minh, có thể chạy thêm
 của module này bằng `INSERT_ALERT` từ script seed P6. Bộ fixture có 240
 alert trong khoảng 00:00–10:00 UTC ngày 29/11/2026 cùng hai alert ở ngoài
 khoảng. Bật `P6_OVERVIEW_TEST=1`, đặt `P6_TEST_POSTGRES_PORT`,
-`P6_TEST_GRAFANA_PORT` và thông tin đăng nhập của chính stack đó. Suite
+`P6_TEST_GRAFANA_PORT` và thông tin đăng nhập của chính stack đó. Khi chạy
+trên project Compose chung cô lập, đặt thêm `P6_TEST_POSTGRES_DB` theo DB
+của project nghiệm thu (mặc định `vnpt_log_p7`). Suite
 đối chiếu cả tám panel với PostgreSQL, gồm ranh giới thời gian, bộ lọc,
 giới hạn 200 dòng và thay đổi `OPEN` sang `ACK` của một fixture.
 

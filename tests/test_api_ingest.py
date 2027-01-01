@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from src.service.config import Settings, get_settings
 from src.service.jobs import JobStore, get_job_store
 from src.service.main import create_app
+from src.service.routers import ingest as ingest_router
 
 
 VALID_1 = (
@@ -28,7 +29,9 @@ VALID_2 = (
 
 
 @pytest.fixture
-def api(tmp_path):
+def api(tmp_path, monkeypatch):
+    # File này chỉ test phần nhận file. Không chặn thì worker sẽ ghi vào PostgreSQL thật của máy chạy test.
+    monkeypatch.setattr(ingest_router, "_run_ingest_job", lambda *args: None)
     app = create_app()
     settings = Settings(incoming_dir=Path(tmp_path))
     store = JobStore()

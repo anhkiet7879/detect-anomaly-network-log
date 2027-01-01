@@ -1,0 +1,938 @@
+{
+  "task": "T9 / Issue #58",
+  "freeze_commit": "ccf8627eecc7e2ebc66e58d9747459b8a1bf93d6",
+  "input_sha256": {
+    "reports\\evaluation\\t9_selected_cases.csv": "a6c8549a720ddef48a60a29c616a9517af5c1b09ef1b2c2ba90d959f0ef32c9d",
+    "reports\\evaluation\\baseline_predictions.csv": "0aaf0e05dca1ea487dc564eb73f801189ca3d3755edd74f65caaf22bd4ed9258",
+    "reports\\evaluation\\t9_log_evidence.json": "f9bafdbb14ddc084e380ab651ba825dc80bd566694d85999da96a5d544581f76",
+    "data\\features\\bgl_windows_A.parquet": "07a281ae0e9c0957cc79cb9c18e7dca735a3a554e99fc43bd4545f4af8d7af56"
+  },
+  "train_manifest_sha256_lf": "5a9194889f23be37d714b5d372e347e24db10f23567d8f06bd39f9a5cc8dbc69",
+  "checks": {
+    "clean_train_partitions": 13,
+    "rule_predictions_verified": 168042,
+    "zscore_predictions_verified": 168042,
+    "maximum_zscore_error": 8.881784197001252e-16,
+    "if_decision_bound_groups": 13,
+    "selected_case_checks": 30,
+    "exact_if_thresholds_available": false,
+    "detector_fit_or_predict_called": false,
+    "threshold_adjusted": false
+  },
+  "cases": [
+    {
+      "case_id": "RF-FP-01",
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "ts_epoch": 1127108700,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 256.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 256,
+        "failure_count": 0,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FP-02",
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "ts_epoch": 1127185800,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 32.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 32,
+        "failure_count": 0,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FP-03",
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "scenario": "expanding_cv",
+      "fold": 1,
+      "ts_epoch": 1128510300,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 1024.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 1024,
+        "failure_count": 0,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FP-04",
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1129633200,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 1.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 1,
+        "failure_count": 0,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FP-05",
+      "detector": "Rule_FATAL",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131128400,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 8.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 8,
+        "failure_count": 0,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FN-01",
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "ts_epoch": 1125550500,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 0,
+        "failure_count": 1,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FN-02",
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "ts_epoch": 1127485800,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 0,
+        "failure_count": 2,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FN-03",
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1130868000,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 0,
+        "failure_count": 1,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FN-04",
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131402900,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 0,
+        "failure_count": 13,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "RF-FN-05",
+      "detector": "Rule_FATAL",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1132329300,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.0,
+      "decision": {
+        "rule": "f_sev_FATAL > 0",
+        "fatal_count": 0,
+        "failure_count": 265,
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FP-01",
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "scenario": "expanding_cv",
+      "fold": 0,
+      "ts_epoch": 1127244000,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 3.1023030781173166,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 2225,
+        "reconstructed_score": 3.1023030781173166,
+        "train_statistics": {
+          "train_rows": 24288,
+          "nonempty_train_rows": 5548,
+          "train_timestamp_sha256": "93944161106cd7c97fb19d6f2075b03dfa024cf573cf3b110c839573245e23cc",
+          "median_log1p": 1.9459101490553132,
+          "mad_or_fallback": 1.252762968495368,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.8573463770912326,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FP-02",
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1134160500,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 3.4788910335391425,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 1733,
+        "reconstructed_score": 3.4788910335391425,
+        "train_statistics": {
+          "train_rows": 48574,
+          "nonempty_train_rows": 11401,
+          "train_timestamp_sha256": "a93e6abe6f09b27f2da2899c9b80dd41af93235451bb33bd75627739f922b0ec",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FP-03",
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1130766600,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 3.338697628820758,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 1379,
+        "reconstructed_score": 3.338697628820758,
+        "train_statistics": {
+          "train_rows": 38132,
+          "nonempty_train_rows": 8206,
+          "train_timestamp_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FP-04",
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131065400,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 3.0397306769114003,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 847,
+        "reconstructed_score": 3.0397306769114003,
+        "train_statistics": {
+          "train_rows": 38132,
+          "nonempty_train_rows": 8206,
+          "train_timestamp_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FP-05",
+      "detector": "Baseline_ZScore",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131692400,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 4.143746841090531,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 5120,
+        "reconstructed_score": 4.143746841090531,
+        "train_statistics": {
+          "train_rows": 38132,
+          "nonempty_train_rows": 8206,
+          "train_timestamp_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FN-01",
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131402900,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 1.1946875415900595,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 41,
+        "reconstructed_score": 1.1946875415900597,
+        "train_statistics": {
+          "train_rows": 38132,
+          "nonempty_train_rows": 8206,
+          "train_timestamp_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FN-02",
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1133650200,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 2.26221650788395,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 238,
+        "reconstructed_score": 2.26221650788395,
+        "train_statistics": {
+          "train_rows": 48574,
+          "nonempty_train_rows": 11401,
+          "train_timestamp_sha256": "a93e6abe6f09b27f2da2899c9b80dd41af93235451bb33bd75627739f922b0ec",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FN-03",
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "scenario": "expanding_cv",
+      "fold": 1,
+      "ts_epoch": 1128189600,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 1.736118736793082,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 175,
+        "reconstructed_score": 1.736118736793082,
+        "train_statistics": {
+          "train_rows": 33316,
+          "nonempty_train_rows": 7246,
+          "train_timestamp_sha256": "b89182de00af316e7281f4cd91c1c81df13bf4fe57ca942c03dadc377a2d9952",
+          "median_log1p": 1.9459101490553132,
+          "mad_or_fallback": 1.252762968495368,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.8573463770912326,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FN-04",
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1130052300,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 1.5825664915988265,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 78,
+        "reconstructed_score": 1.5825664915988265,
+        "train_statistics": {
+          "train_rows": 38132,
+          "nonempty_train_rows": 8206,
+          "train_timestamp_sha256": "51110d4f7608d83cdaf7f6893da2fac8ba72e423ec1de0e8e89676eea4be056d",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "ZS-FN-05",
+      "detector": "Baseline_ZScore",
+      "error_type": "FN",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1133726700,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 2.074360987021793,
+      "decision": {
+        "rule": "robust_zscore > 3.0",
+        "n_logs": 175,
+        "reconstructed_score": 2.074360987021793,
+        "train_statistics": {
+          "train_rows": 48574,
+          "nonempty_train_rows": 11401,
+          "train_timestamp_sha256": "a93e6abe6f09b27f2da2899c9b80dd41af93235451bb33bd75627739f922b0ec",
+          "median_log1p": 1.791759469228055,
+          "mad_or_fallback": 1.0986122886681096,
+          "dispersion_method": "MAD",
+          "robust_scale": 1.6288025791793392,
+          "threshold": 3.0
+        },
+        "verified": true
+      }
+    },
+    {
+      "case_id": "IF-FP-01",
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1132076700,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 0.7025634759133638,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6569897714882141,
+          "upper_exclusive": 0.6580089124334254,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_sev_WARNING",
+            "observed": 223.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 57.94999999999982,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_sev_SEVERE",
+            "observed": 214.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 55.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_sev_ERROR",
+            "observed": 214.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 57.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_DISCOVERY",
+            "observed": 892.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 236.94999999999982,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FP-02",
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1133223900,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 0.7028808211628598,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6590147878740347,
+          "upper_exclusive": 0.6594523754825042,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_n_components",
+            "observed": 3.0,
+            "train_median": 1.0,
+            "train_q01": 1.0,
+            "train_q99": 2.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_HARDWARE",
+            "observed": 24.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 8.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_MMCS",
+            "observed": 16.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 1.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FP-03",
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1133877000,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 0.7086387775890957,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6590147878740347,
+          "upper_exclusive": 0.6594523754825042,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_sev_FATAL",
+            "observed": 1016.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 330.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_APP",
+            "observed": 1016.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 256.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_HARDWARE",
+            "observed": 17.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 8.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FP-04",
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1133630100,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 0.6604048569957234,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6569897714882141,
+          "upper_exclusive": 0.6580089124334254,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_n_components",
+            "observed": 3.0,
+            "train_median": 1.0,
+            "train_q01": 1.0,
+            "train_q99": 2.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_BGLMASTER",
+            "observed": 1.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_CMCS",
+            "observed": 3.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_MMCS",
+            "observed": 3.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 1.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FP-05",
+      "detector": "Isolation_Forest",
+      "error_type": "FP",
+      "scenario": "expanding_cv",
+      "fold": 3,
+      "ts_epoch": 1133631600,
+      "y_true": 0,
+      "y_pred": 1,
+      "score": 0.6590940571127033,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6504889935653232,
+          "upper_exclusive": 0.6545365793666168,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_comp_HARDWARE",
+            "observed": 49.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 8.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FN-01",
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1131402900,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.6165105258044804,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6569897714882141,
+          "upper_exclusive": 0.6580089124334254,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_n_components",
+            "observed": 3.0,
+            "train_median": 1.0,
+            "train_q01": 1.0,
+            "train_q99": 2.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_sev_FAILURE",
+            "observed": 13.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_MMCS",
+            "observed": 27.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 1.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_MONITOR",
+            "observed": 13.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FN-02",
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1134022500,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.6427194329017915,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6590147878740347,
+          "upper_exclusive": 0.6594523754825042,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": [
+          {
+            "feature": "f_n_components",
+            "observed": 4.0,
+            "train_median": 1.0,
+            "train_q01": 1.0,
+            "train_q99": 2.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_sev_FAILURE",
+            "observed": 1.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          },
+          {
+            "feature": "f_comp_BGLMASTER",
+            "observed": 1.0,
+            "train_median": 0.0,
+            "train_q01": 0.0,
+            "train_q99": 0.0,
+            "direction": "above_q99"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "IF-FN-03",
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "scenario": "expanding_cv",
+      "fold": 1,
+      "ts_epoch": 1128189600,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.4901927492038744,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6516463605733687,
+          "upper_exclusive": 0.6579049645149467,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": []
+      }
+    },
+    {
+      "case_id": "IF-FN-04",
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "scenario": "holdout_episodes_70_30",
+      "fold": 0,
+      "ts_epoch": 1130052300,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.4630328444198652,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6569897714882141,
+          "upper_exclusive": 0.6580089124334254,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": []
+      }
+    },
+    {
+      "case_id": "IF-FN-05",
+      "detector": "Isolation_Forest",
+      "error_type": "FN",
+      "scenario": "holdout_80_20",
+      "fold": 0,
+      "ts_epoch": 1133726700,
+      "y_true": 1,
+      "y_pred": 0,
+      "score": 0.51196874843958,
+      "decision": {
+        "rule": "score > fold_train_threshold",
+        "score_quantile": 0.99,
+        "consistent_threshold_interval": {
+          "lower_inclusive": 0.6590147878740347,
+          "upper_exclusive": 0.6594523754825042,
+          "exact_threshold_known": false,
+          "method": "Consistency bounds from archived scores and predictions",
+          "used_for_prediction": false
+        },
+        "prediction_consistency": true,
+        "exact_threshold_verified": false
+      },
+      "feature_context": {
+        "method": "Marginal feature comparison with nonempty clean Train",
+        "is_model_attribution": false,
+        "features_outside_train_q01_q99": []
+      }
+    }
+  ],
+  "result": "PASS"
+}

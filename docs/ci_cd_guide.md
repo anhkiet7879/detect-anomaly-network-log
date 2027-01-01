@@ -10,7 +10,7 @@ Tài liệu này mô tả quy trình **CI/CD trên GitHub Actions** và cách ch
   1. `lint-and-config`: Kiểm tra lỗi cú pháp/biến chưa khai báo bằng `ruff` (cấu hình mức cân bằng trong `pyproject.toml`), kiểm tra YAML (`config/`, `.github/`), JSON (`config/grafana/dashboards/`), kiểm tra `docker compose config --format json` (khớp `POSTGRES_DB`, `POSTGRES_USER`, cổng host và profile `api` trên cả bản gốc, `p6`, `p7`), và chặn file tracked `.env` / `.env.*` (trừ `.env.example`) hoặc > 50 MB.
   2. `unit-tests`: Cài `requirements.txt` trên Python 3.11 và chạy toàn bộ bộ test `pytest`.
   3. `integration-postgres-smoke`: Dựng `postgres:16-alpine`, nạp `database/init.sql`, sau đó chạy `scripts/ci_smoke_test.py` kiểm tra `/health`, `GET /alerts`, `GET /alerts/{alert_id}` (kèm `evidence`, `loki_query`, `playbook`) và `PATCH /alerts/{alert_id}/feedback`.
-  4. `docker-build-check`: Kiểm tra `Dockerfile` build thành công (không push) và chạy smoke test nhẹ `postgres + api` trên cả hai overlay `P6` (`127.0.0.1:28000`) và `P7` (`127.0.0.1:38000`) xác nhận `/health` có `postgres: true` và `GET /alerts` trả HTTP 200.
+  4. `docker-build-check`: Kiểm tra `Dockerfile` build thành công (không push), chạy smoke test stack chung và overlay `P6` (`127.0.0.1:28000`), `P7` (`127.0.0.1:38000`). Stack chung kiểm tra cả ba dashboard, hai datasource, quyền chỉ đọc và chạy hợp đồng provisioning P12 để đối chiếu JSON trong Git với API Grafana (`meta.provisioned=true`). Các biến thể API xác nhận `/health` có `postgres: true` và `GET /alerts` trả HTTP 200.
 
 - **CD (`.github/workflows/cd.yml`):** Tự động chạy khi merge vào `main`, tạo tag `v*.*.*`, hoặc chạy tay (`workflow_dispatch`):
   1. `verify`: Gọi lại toàn bộ CI workflow để đảm bảo 100% gate xanh.

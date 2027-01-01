@@ -100,7 +100,7 @@ scenarios:
 output:
   reports_dir: "reports/evaluation"
   save_predictions: true
-  prediction_detectors: ["Rule_FATAL", "Baseline_ZScore"]
+  prediction_detectors: ["Rule_FATAL", "Baseline_ZScore", "Isolation_Forest"]
   metrics:
     - "accuracy"
     - "precision"

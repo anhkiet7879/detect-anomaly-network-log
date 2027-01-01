@@ -44,6 +44,12 @@ $env:P7_COMPOSE_TEST = '1'
 python -m pytest -q tests/test_grafana_dedup.py
 ```
 
+Để kiểm tra Compose chung trên project nghiệm thu riêng, có thể đặt thêm
+`P7_TEST_POSTGRES_PORT`, `P7_TEST_POSTGRES_DB`, `P7_TEST_GRAFANA_URL` và
+`P7_TEST_LOKI_URL` theo cổng và database của project đó. Bộ test tạo alert
+và log synthetic để kiểm tra P6, P7 và truy vấn P8. Chỉ chạy trên project
+nghiệm thu đã xác minh, không chạy vào `bgl-real-demo`.
+
 ### Vấn đề phụ thuộc H11
 
 Trong acceptance trên Windows, `GET /alerts/{id}` trả HTTP 500 với `first_ts_epoch = last_ts_epoch = 253402300499` và `window.duration_sec = 300` vì `datetime.fromtimestamp()` ném `OSError`. Với cùng Evidence, dashboard vẫn trả thông tin cảnh báo và bỏ link Loki vì khoảng năm 9999 vượt giới hạn timestamp nanosecond. Ca tái hiện HTTP 500 dành cho Huy xử lý trong H11.

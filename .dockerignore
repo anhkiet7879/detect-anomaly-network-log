@@ -20,6 +20,3 @@ tests/
 scripts/freeze_and_test.py
 AGENTS.md
 GEMINI.md
-demo_train_visual.py
-mvp_step2_windows.py
-mvp_step3_models.py

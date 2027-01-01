@@ -1,0 +1,37 @@
+{
+  "source": "bgl",
+  "n_lines_read": 481379,
+  "n_lines_parsed": 481379,
+  "n_lines_quarantined": 0,
+  "min_epoch": 1132683823,
+  "max_epoch": 1136390405,
+  "overlap_checked": false,
+  "overlap_detected": false,
+  "n_loki_pushed": 0,
+  "n_loki_batches": 0,
+  "loki_flushed": false,
+  "n_windows": 12357,
+  "n_raw_alerts": 827,
+  "n_deduped_alerts": 530,
+  "counts_by_detector": {
+    "Rule_FATAL": 219,
+    "Rule_NewTemplate": 469,
+    "Rule_RareTemplate": 13,
+    "Baseline_ZScore": 80,
+    "Isolation_Forest": 46
+  },
+  "n_pg_windows_upserted": 0,
+  "n_pg_alerts_inserted": 0,
+  "n_pg_alerts_skipped": 0,
+  "out_alerts_json": "reports\\evaluation\\t8_bundle_alerts.json",
+  "timings_sec": {
+    "load_bundle": 0.31129930005408823,
+    "preflight_config": 0.027065099915489554,
+    "parse": 20.920728799887,
+    "extract_windows": 19.676741200033575,
+    "detect": 11.439500299980864,
+    "validate_windows": 0.5540002000052482,
+    "export_json": 0.12870320002548397
+  },
+  "elapsed_sec": 53.05804340005852
+}

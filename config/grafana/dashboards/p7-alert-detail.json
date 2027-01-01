@@ -5,8 +5,8 @@
   "version": 1,
   "timezone": "utc",
   "time": {
-    "from": "2026-11-30T00:00:00.000Z",
-    "to": "2026-12-01T00:00:00.000Z"
+    "from": "now-24h",
+    "to": "now"
   },
   "templating": {
     "list": [
